@@ -38,6 +38,21 @@
       "if": {
         "properties": {
           "e": {
+            "const": "guild"
+          }
+        },
+        "required": [
+          "e"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/guild"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "e": {
             "const": "player"
           }
         },
@@ -437,8 +452,7 @@
           "type": "boolean"
         },
         "who": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{8,80}$"
+          "$ref": "#/$defs/who"
         },
         "name": {
           "type": "string",
@@ -447,10 +461,7 @@
           "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
         },
         "guild": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+          "$ref": "#/$defs/ref"
         }
       },
       "dependentRequired": {
@@ -921,6 +932,40 @@
         },
         "on": {
           "type": "boolean"
+        }
+      }
+    },
+    "who": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,80}$"
+    },
+    "guild": {
+      "type": "object",
+      "required": [
+        "t",
+        "e",
+        "id",
+        "who",
+        "name"
+      ],
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/time"
+        },
+        "e": {
+          "const": "guild"
+        },
+        "id": {
+          "$ref": "#/$defs/ref"
+        },
+        "who": {
+          "$ref": "#/$defs/who"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
         }
       }
     }

@@ -29,21 +29,27 @@ Another server project can join by writing a sender for [the protocol](../../fco
 
 **No sign-in in the first version** (Jason, December 30). FCON has no accounts, and visitors can only read.
 
-- **Each player's page has its own secret address.** Players find it in Bezgelor's player portal, where they're signed in already.
+- **Players, guilds, and runs each have an address of their own** (Jason, December 30), and they all work the same way: it's
+  secret, it opens without signing in, it has an API counterpart, and it can be replaced later.
 - **Every page has an API counterpart** that needs no key, so players can use their data elsewhere, on a guild's site for example.
 
-| Page | API |
-|---|---|
-| `/` | `/api/v1/runs` for the public runs, `/api/v1/now` for what the front page is playing |
-| `/p/{player address}` | `/api/v1/players/{player address}` |
-| `/r/{run address}` | `/api/v1/runs/{run address}`, and `/live` after it for a run that's going on |
-| `/r/{run address}/compare?with=…` | The same address under `/api/v1` |
+| Entry point | Page | API | Who gets the address |
+|---|---|---|---|
+| Player | `/p/{address}` | `/api/v1/players/{address}` | That player, in Bezgelor's portal |
+| Guild | `/g/{address}` | `/api/v1/guilds/{address}` | The guild's members, in Bezgelor's portal |
+| Run | `/r/{address}` | `/api/v1/runs/{address}`, and `/live` after it while it's going on | The group, in the portal and on their player pages |
+| Public runs | `/` | `/api/v1/runs`, and `/api/v1/now` for what the front page is playing | Everyone |
+
+Comparing two runs has an API counterpart too. A page for each dungeon could follow. It would show public runs only, so it needs no secret address.
 
 **What follows from that**
-- **The address is the only lock.** Whoever has a player's address sees all of that player's runs, with everyone's names. It's
-  random and too long to guess, search engines are told to stay out, and it never appears on another page.
-- **A name on a run isn't a link** to that player's page. Otherwise one shared run would open everybody's.
-- **The address isn't made from the player's id,** so it can be replaced later without losing any runs.
+- **The address is the only lock.** Whoever has a player's address sees all of that player's runs, with everyone's names. An
+  address is random and too long to guess, and search engines are told to stay out.
+- **Links only go down:** from a player or a guild to their runs. A run never links to its players or guilds, because one shared
+  run would then open everything they've done.
+- **An address isn't made from an id,** so it can be replaced later without losing any runs.
+- **Somebody who leaves a guild still knows its address.** That's the first good reason for replacing one.
+- **A run that's made public keeps its address.** Made private again, it leaves the front page, but people who have the address can still open it.
 - **Changes are made in Bezgelor.** Making a run public and opting out need to know who's asking. Bezgelor knows, and tells FCON
   with its server key. FCON itself has no buttons that change anything.
 - Other websites may read the API from a browser. There's a limit on requests per minute.
@@ -112,6 +118,7 @@ database, and pages read only from there. All the fight detail comes along. No r
 **Open questions**
 | Question | Proposal |
 |---|---|
+| Which runs are on a guild's page? | **Open, for Jason.** Proposal: runs where more than half the group is from that guild |
 | How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
 
 **The draft so far:** the protocol and the tables in `fcon/migrations/002_servers.sql`. Nothing receives a stream yet.
@@ -154,8 +161,8 @@ database, and pages read only from there. All the fight detail comes along. No r
 | Receiver and live pages | FCON | Medium | Takes the stream, keeps the run, and draws it as it grows |
 | Front page replay | FCON | Small | Names are replaced on the server |
 | Signal and sender | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
-| Player pages and the API | FCON | Small | The same data as the pages |
-| Player's address, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is sent |
+| Player and guild pages, and the API | FCON | Small | The same data as the pages |
+| Addresses, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is sent |
 | Maps | FCON | Small each | One drawing for each dungeon, plus its bosses |
 
 The first site still has sign-in and a door for players' uploads, with keys for DRED. Both come out when the receiver goes in.

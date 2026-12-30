@@ -14,9 +14,9 @@ test("the example run follows the protocol", () => {
   events.forEach((e, i) => {
     assert.ok(e.t >= last, "time never goes down"); last = e.t;
     assert.equal(e.e === "run", i === 0); assert.equal(e.e === "end", i === events.length - 1);
-    if (e.e === "player" || e.e === "unit") known.add(e.id);
+    if (["player", "guild", "unit"].includes(e.e)) known.add(e.id);
     if (e.e === "ability") abilities.add(e.id); else if (e.ability !== undefined) assert.ok(abilities.has(e.ability));
-    for (const id of [e.from, e.to, e.by, ...(e.units ?? []), ...Object.keys(e.of ?? {}), ...(["death", "alive", "leave"].includes(e.e) ? [e.id] : [])]) if (id !== undefined) assert.ok(known.has(id), `${id} is introduced first`);
+    for (const id of [e.from, e.to, e.by, e.guild, ...(e.units ?? []), ...Object.keys(e.of ?? {}), ...(["death", "alive", "leave"].includes(e.e) ? [e.id] : [])]) if (id !== undefined) assert.ok(known.has(id), `${id} is introduced first`);
     if (e.e === "pull") fights.add(e.fight);
     if (e.e === "over") assert.ok(fights.delete(e.fight));
   });

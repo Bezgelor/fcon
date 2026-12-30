@@ -33,7 +33,7 @@ Content-Encoding: gzip
 
 | Answer | Meaning | What the sender does |
 |---|---|---|
-| `200` `{"next": 5}` | Stored, or already had it | Sends batch 5 next |
+| `200` `{"next": 5, "page": "...", "api": "..."}` | Stored, or already had it | Sends batch 5 next. `page` and `api` are the run's addresses. You can show them to the group, so they can watch |
 | `400`, `413`, `422` `{"error": "...", "line": 3}` | The batch isn't valid | Logs it and gives up on this run. Sending it again won't help |
 | `401` | The key isn't known | Stops sending and tells the server's owner |
 | `409` `{"next": 3}` | Out of order | Goes on from batch 3, or gives up on the run if it no longer has it |
@@ -65,14 +65,15 @@ Sending a batch twice is harmless, because its number is the same.
 Every event has `t`, the milliseconds since the run began, and `e`, its kind. `t` never goes down from one line to the next.
 Whole numbers stay below 2^53.
 
-Players and units have ids that you make up, such as `"p1"` and `"u9"`. An id means the same thing for the whole run.
-Introduce a player, unit, or ability before you use it.
+Players, guilds, and units have ids that you make up, such as `"p1"`, `"g1"`, and `"u9"`. An id means the same thing for the whole run.
+Introduce a player, guild, unit, or ability before you use it.
 
 ### Every sender needs these
 
 | Kind | Fields | When |
 |---|---|---|
 | `run` | `place` {`world`, `name`}, `started`, `version`, `difficulty`, `sends` | First event |
+| `guild` | `id`, `who`, `name` | Before the first player who belongs to it. Optional |
 | `player` | `id`, `class`, and optionally `role`, `level`, `leader`, `who`, `name`, `guild` | A player joins. Send it again if something changes |
 | `unit` | `id`, `name`, and optionally `creature`, `boss` | Before its first use |
 | `pull` | `fight`, `name`, `units` | A boss fight starts |
@@ -84,6 +85,7 @@ Introduce a player, unit, or ability before you use it.
 - `started` is the time the run began, like `2026-12-30T20:12:11Z`.
 - `version` is your server's version, not the game client's. Runs are only compared within one version.
 - `fight` is a number you choose, new for each attempt. Several bosses can be in one fight, and two fights can overlap.
+- A player's `guild` is the id from a `guild` event. `who` is explained under [Players and their data](#players-and-their-data).
 - `class` is one of `warrior`, `engineer`, `esper`, `medic`, `stalker`, and `spellslinger`. `role` is `tank`, `healer`, or `damage`.
 
 ### Fight detail, as much as you have
@@ -120,19 +122,22 @@ Introduce a player, unit, or ability before you use it.
   It collects a player's runs on one page. Never use an account number.
 - `name` and `guild` are optional. Send them only if your players know about it and can say no. Everyone who can open a run sees them.
 - If a player has said no to FCON, still send the player, with class and role but without `who`, `name`, and `guild`.
+- A guild has a `who` as well, by the same rules: it means nothing outside your project, and it stays the same when the guild's name changes.
 - When a player says no later, send `DELETE /stream/v1/players/{who}` with your key. FCON then takes their `who`, `name`, and
   `guild` out of every run your server sent, and answers `204`, also when it knew nothing about them. Without a `who`, FCON
   can't find a player again, so don't send `name` or `guild` without it.
 - Tell your players what you send. They should find it before their first run is sent.
 
-## Players' pages, and making runs public
+## Addresses, and making runs public
 
-FCON has no accounts. A player's page has a secret address, and your project gives it to that player, somewhere they're signed in.
-Whoever has the address can read the page.
+FCON has no accounts. Every player, guild, and run has a page with a secret address, and the same data as JSON at a second
+address. Whoever has an address can read what's there. Your project hands addresses out where people are signed in: a player's to
+that player, a guild's to its members, and a run's to its group.
 
 | Request, with your key | Answer |
 |---|---|
 | `PUT /stream/v1/players/{who}` | `200` `{"page": "https://fcon.example/p/…", "api": "https://fcon.example/api/v1/players/…"}`. Always the same address for the same player. It works before their first run too |
+| `PUT /stream/v1/guilds/{who}` | The same, for a guild |
 | `PUT /stream/v1/runs/{run id}/public` with `{"on": true}` or `{"on": false}` | `204`. For a run that's over. While it's going on, send a `public` event |
 | `DELETE /stream/v1/players/{who}` | `204`. The player said no, see above. Their page is gone too |
 

@@ -74,6 +74,9 @@ database, and pages read only from there. All the fight detail comes along. No r
 
 **Who may watch, and what the front page plays** (Jason, December 30)
 - **A run is private:** the group sees it, and anyone they give the link to. It can be made public.
+- **Names:** everyone who can open a run sees the character and guild names in it, also when it's public. Jason: "we'll adjust
+  as we need to." A player who said no to FCON appears by class only. This is for runs a server sends. Recordings that
+  players upload keep the stricter rule under [Sharing and names](#sharing-and-names) for now.
 - **While a public run is going on,** the front page shows it live.
 - **When there's none, it plays an older run,** picked at random. Character and guild names are replaced, and the date is only
   relative: "5 days ago" or "a week ago".
@@ -87,8 +90,7 @@ database, and pages read only from there. All the fight detail comes along. No r
 **Open questions**
 | Question | Proposal |
 |---|---|
-| Are players in by default? | **Open, for Jason.** Fights would leave Bezgelor for another site with its own database. Either everyone is in and can opt out, or only players who said yes are in. Both ways, Bezgelor's privacy page needs a line about it before the first run is sent |
-| Who sees names? | **Open, for Jason.** Proposal: the group sees names. Everyone else sees classes, unless that player chose to show their name |
+| Are players in by default? | **Open, for Jason.** Fights would leave Bezgelor for another site with its own database. Either everyone is in and can opt out, or only players who said yes are in. Both ways, Bezgelor's privacy page needs a line about it before the first run is sent. It has to say that names are included and that a run can be made public |
 | How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
 
 **The draft so far:** the protocol and the tables in `fcon/migrations/002_servers.sql`. Nothing receives a stream yet.

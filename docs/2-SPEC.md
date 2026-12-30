@@ -1,0 +1,112 @@
+# FCON: the short spec
+
+**Draft, December 30, 2026. Waiting for Jason's go. Nothing in here is built except the test addon and the sample pages.**
+
+FCON shows players what happened in their dungeon and expedition runs. A small game addon records the fight, DRED reads
+the recording and draws it, and players who want to can share a run on the FCON site.
+
+- **Look:** [the hand-drawn field map](mocks/f-fcon-field.html). A dungeon without a drawing shows the pencil health graph alone.
+- **Words:** the ones players already use: players, runs, attempts, deaths. The army is in the look.
+- **What we know works:** [the feasibility page](1-FEASIBILITY.md). It was tested solo, on Linux, on NexusForever.
+
+## The first version
+
+**1. The addon** records in dungeons and expeditions only.
+- It writes damage, healing, deaths, health, group members, objectives, and everyone's position about once a second.
+- It turns the game's "save chat to a file" setting on when a run starts and back to where it was when the run ends.
+  If the player already saves chat, their file is split at the start and end of the run, and nothing is lost.
+- It's an ordinary addon in DRED's catalog. The plugin offers to install it.
+
+**2. The DRED plugin** works without an account and without sharing.
+- Your last runs, records, funny moments, what kills you, and the full page for each run.
+- It reads only the lines the addon marked. Chat in the same file is never stored, shown, or sent.
+- It offers to delete the files the addon caused. It never offers to delete chat the player was saving anyway.
+
+**3. The site** shows shared runs.
+- One page per run: map or health graph, attempts, damage, healing, deaths, and what killed whom.
+- Compare two runs of the same dungeon, with the same group size, on the same server and version.
+- Exact numbers are always one click away, as real tables.
+
+**4. Drawn maps for two places:** Stormtalon's Lair and one solo expedition.
+
+## The map
+
+- **From the data:** the route, where each attempt started and ended, where people died, and how far they fell.
+- **Drawn once for each dungeon:** the ground, and one doodle for each boss. We draw them ourselves. No game art goes in.
+- **If positions are missing or too coarse,** the page falls back to the health graph. Nobody sees an empty map.
+- **The handwriting** is a fixed list of sentences filled in from the data. It teases you, the bosses, and the ground,
+  never the other players.
+
+## Sharing and names
+
+| Question | Proposal |
+|---|---|
+| Is sharing on? | Off until the player turns it on. Everything on their own computer works without it |
+| Who sees a shared run? | Anyone with the link. Listing it on the front page is a second choice |
+| Other players' names? | DRED replaces them with their class **before** sending, so the site never receives them |
+| When does a name appear? | When that player shares the same run and chooses to show their name |
+| Can I take it back? | Yes, one run or all of them, at any time. The recording and the page both go |
+| How long is the recording kept? | 90 days, so we can fix reading mistakes. After that only the results stay |
+
+## Trust and fairness
+
+- Every run says "Reported by one player, not confirmed by the server" until a server can confirm it.
+- **No rankings in the first version.** A recording is a text file, and a text file can be edited.
+- Different servers or versions never appear side by side. If the version isn't known, the page says so.
+- For Bezgelor, the version comes from a published list of which version ran when. For other servers it's "not known."
+
+## Its own site, or part of DRED's?
+
+**Recommendation: its own site and database, with the plugin inside DRED.**
+
+| | Its own site | Part of DRED's site |
+|---|---|---|
+| If run uploads break or flood | Addon updates keep working | Both can suffer |
+| Security | Untrusted uploads stay away from the signed releases | Both sit in the same database |
+| Look | FCON's own | Two looks under one roof |
+| Upkeep | A second service to run, update, and back up | One service |
+| Start | More setup | Faster: sign-in, database, and moderation exist |
+
+It would copy DRED's proven setup (Go, PostgreSQL) and use the same sign-in, so players don't need a new account.
+
+## What has to be built
+
+| Part | Size | Note |
+|---|---|---|
+| Addon | Small | The test addon does the hardest part. Healing, positions, and objectives are new |
+| Reader: from lines to a run | Medium | The same code for DRED and the site, so both show the same numbers |
+| Abilities in DRED | Large | Plugins today are a signed description of screens and buttons. DRED needs reviewed abilities to read this one folder, draw a run, and send it. This needs a DRED release |
+| Site | Medium | Upload, run page, compare, delete, and report |
+| Maps | Small each | One drawing for each dungeon, plus its bosses |
+
+To run it: one small web service, one database, and backups. A shared
+dungeon run should be well under a megabyte once compressed. That's an estimate until step 1 measures it.
+
+## Order of work
+
+1. **A real group run first.** Five players, at least one on Windows, on a Bezgelor test world. Measure lines a second,
+   frame rate, healing, positions, and how much one player's game sees. **If this fails, we stop or shrink the plan here.**
+2. The addon and the reader, with recordings from step 1 as test data.
+3. The plugin screen in DRED. This is already useful to players without any site.
+4. The site with sharing, for a small group of testers.
+5. Open to everyone, once names and deletion have been tested by someone who didn't build them.
+
+## Later
+
+- Runs confirmed by the server: it signs a short summary of who, where, how long, and the result.
+- Merging several players' recordings of one run into a fuller picture.
+- More drawn maps, picked by what players run most. Adventures, and larger groups if they come.
+- **For Bezgelor:** deaths per boss, fight length, and boss abilities that never hit anyone, from shared runs only.
+- Rankings, only for confirmed runs, and only within one server and version.
+
+## Risks
+
+| Risk | What we do about it |
+|---|---|
+| Asking for positions costs frame rate | Measure in step 1. Ask less often, or drop the map |
+| One player's game doesn't see the whole fight | Say so on the page. Merge recordings later |
+| The chat file worries players | Say it plainly before turning it on, save only during runs, and offer to delete |
+| Somebody edits a recording | No rankings, and the "not confirmed" line stays |
+| Too few people share | The plugin is worth having alone. The site comes after it |
+| Drawing falls behind | The health graph covers every dungeon |
+| A server project changes what it sends | The reader reports what's missing instead of guessing |

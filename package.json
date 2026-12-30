@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "license": "BSD-3-Clause",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "tsc -p .",
     "test": "npm run build && node --test --test-concurrency=1 'dist/test/*.test.js'",
@@ -22,6 +24,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24",
     "@types/pg": "^8.23.1",
+    "ajv": "^8.21.0",
     "typescript": "^7.1.2"
   }
 }

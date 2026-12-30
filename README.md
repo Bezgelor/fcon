@@ -30,6 +30,7 @@ The tests create a database of their own there and drop it at the end. Without t
 | `src/lib/read.ts` | The recording format, and every rule an upload has to pass |
 | `src/server` | Pages, sign-in, uploads, and the database |
 | `src/client` | Draws what depends on the width of the page |
+| `protocol` | How game servers stream runs to FCON, in any language. A draft: nothing receives it yet |
 | `migrations` | Database changes, applied in order when the server starts |
 
 Pages are written on the server. Without JavaScript you still get the words and the exact numbers, but no map.

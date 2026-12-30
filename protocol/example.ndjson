@@ -1,0 +1,32 @@
+{"t":0,"e":"run","place":{"world":382,"name":"Stormtalon's Lair"},"started":"2026-12-30T20:12:11Z","version":"0.4.1","difficulty":"normal","sends":["hit","heal","miss","interrupt","health","phase"]}
+{"t":0,"e":"player","id":"p1","class":"warrior","role":"tank","level":20,"leader":true,"who":"k3Jx92mQp0Za","name":"Sample Tank","guild":"Sample Guild"}
+{"t":0,"e":"player","id":"p2","class":"medic","role":"healer","level":20}
+{"t":0,"e":"health","of":{"p1":100,"p2":100}}
+{"t":60000,"e":"unit","id":"u9","name":"Aethros","boss":true}
+{"t":60000,"e":"ability","id":101,"name":"Slam"}
+{"t":60000,"e":"ability","id":102,"name":"Mend"}
+{"t":60000,"e":"ability","id":103,"name":"Tornado"}
+{"t":60000,"e":"pull","fight":1,"name":"Aethros","units":["u9"]}
+{"t":60450,"e":"hit","from":"p1","to":"u9","ability":101,"n":912,"shield":120,"type":"physical","crit":true}
+{"t":61200,"e":"hit","from":"u9","to":"p1","ability":103,"n":640,"absorbed":75,"type":"magic"}
+{"t":61900,"e":"heal","from":"p2","to":"p1","ability":102,"n":580,"over":44}
+{"t":62300,"e":"miss","from":"u9","to":"p2","ability":103,"why":"deflect"}
+{"t":63000,"e":"interrupt","from":"p1","to":"u9","ability":103}
+{"t":63000,"e":"health","of":{"p1":97,"p2":100,"u9":88}}
+{"t":71000,"e":"hit","from":"u9","to":"p2","ability":103,"n":2100,"over":310,"type":"magic"}
+{"t":71000,"e":"death","id":"p2","by":"u9","ability":103}
+{"t":78000,"e":"hit","from":"u9","to":"p1","ability":103,"n":3900,"over":90,"type":"magic"}
+{"t":78000,"e":"death","id":"p1","by":"u9","ability":103}
+{"t":78400,"e":"over","fight":1,"result":"wiped","left":41}
+{"t":93000,"e":"beat"}
+{"t":99000,"e":"alive","id":"p1"}
+{"t":99500,"e":"alive","id":"p2"}
+{"t":140000,"e":"pull","fight":2,"name":"Aethros","units":["u9"]}
+{"t":190000,"e":"phase","fight":2,"name":"Air"}
+{"t":238000,"e":"hit","from":"p1","to":"u9","ability":101,"n":1330,"over":212,"type":"physical","multi":true}
+{"t":238000,"e":"over","fight":2,"result":"won","left":0}
+{"t":301000,"e":"hit","to":"p2","n":5200,"fall":true}
+{"t":301000,"e":"death","id":"p2","fall":true}
+{"t":325000,"e":"alive","id":"p2"}
+{"t":330000,"e":"gap","lost":12}
+{"t":400000,"e":"end","finished":true}

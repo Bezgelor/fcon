@@ -50,11 +50,17 @@ database, and pages read only from there. All the fight detail comes along. No r
   enough, because many hits reach the game client inside the spell message instead.
 - A listener that passes on dungeon and expedition runs only, in small batches, about once a second.
 - **The game never waits for FCON.** The listener keeps a limited backlog, numbers its batches, and sends again after a
-  break. If the backlog fills up, it drops the run and says so. It never slows a fight down.
+  break. If the backlog fills up, it drops events, and the page says that something is missing. It never slows a fight down.
 - **Cost rules, because hits are calculated in the busiest code in the server:**
   - The signal costs almost nothing when nobody listens.
   - The listener runs outside the zone's process and has a fixed limit. It drops events before it ever holds up a fight.
   - The performance work reads the design before anything is built, and a crowd test measures the cost before it ships.
+
+**One protocol for every server project** (Jason, December 30)
+- [The protocol](../../fcon/protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its sender in Elixir, and another project may use Rust or C#.
+- It's JSON over HTTPS, with a definition that programs can check against and a full example. JSON is about 40% larger than a
+  compact format of our own once zipped (0.64 against 0.46 MB for a made-up half-hour run), and every language already reads it.
+- A sender says what it can record, so a project can start with boss fights and deaths and add detail later.
 
 **What FCON would need**
 - An address that takes batches from known servers, each with its own key, and skips a batch it already has.
@@ -66,17 +72,26 @@ database, and pages read only from there. All the fight detail comes along. No r
 - A second screen for the group: who died to what, seconds after a wipe.
 - Replays: a finished run is the same stream, so it can be played again at any speed.
 
+**Who may watch, and what the front page plays** (Jason, December 30)
+- **A run is private:** the group sees it, and anyone they give the link to. It can be made public.
+- **While a public run is going on,** the front page shows it live.
+- **When there's none, it plays an older run,** picked at random. Character and guild names are replaced, and the date is only
+  relative: "5 days ago" or "a week ago".
+- Proposals to make that safe:
+  - The replacing happens on the server. The browser never gets the names, the player ids, the exact time, or the run's address.
+  - It's labeled as a replay, so nobody takes it for a live run.
+  - Only finished runs at least three days old are picked. A player who opted out of FCON keeps the whole run out of it.
+  - Everyone sees the same replay at the same moment, like a channel. A new site with no older runs plays a made-up one that says so.
+  - The group's leader makes a run public. Anyone in the group can turn that off again.
+
 **Open questions**
 | Question | Proposal |
 |---|---|
-| Who may watch live? | The group, and people they give the link to. A live page also tells people where a player is right now |
-| Does watching live help during a fight? | Yes, a little. A delay for everyone outside the group would take care of it |
 | Are players in by default? | **Open, for Jason.** Fights would leave Bezgelor for another site with its own database. Either everyone is in and can opt out, or only players who said yes are in. Both ways, Bezgelor's privacy page needs a line about it before the first run is sent |
-| Names | Classes only, as everywhere. Bezgelor sends each player's sign-in id, never a name, so a run shows up under "My runs" |
+| Who sees names? | **Open, for Jason.** Proposal: the group sees names. Everyone else sees classes, unless that player chose to show their name |
 | How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
 
-**The draft so far:** `fcon/src/lib/read-server.ts` reads a server's run with every ability added up, and
-`fcon/migrations/002_servers.sql` has the tables. It reads whole runs and isn't connected to the site. For live runs it has to take one batch at a time.
+**The draft so far:** the protocol and the tables in `fcon/migrations/002_servers.sql`. Nothing receives a stream yet.
 
 ## The map
 

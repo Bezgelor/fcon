@@ -55,9 +55,9 @@ uploader then read. That site refuses automatic reading, so nothing here comes f
 - **Bezgelor** sends damage, multi-hits, healing, life steal, transference, absorption, crowd control, deflects,
   immunity, and falling damage. It sends no separate event for a death, an interrupt, a dispel, or a resurrection.
   A death is still visible through the killing-blow mark on the hit.
-- **NexusForever**, in the revision DRED tested, builds only the deflect event. Its other kinds are defined but not
-  sent. Whether the client raises damage events from its other messages is **Unknown**. Until that is tested, promise
-  nothing for NexusForever.
+- **NexusForever**, in the revision DRED tested, sends deflects, crowd control and its breaks, and changes to interrupt
+  armor. I found no damage or healing event being built, although both kinds are defined. Whether the client raises them
+  from its other messages is **Unknown**. Until that is tested, promise nothing for NexusForever.
 
 ## Which server, and which version?
 

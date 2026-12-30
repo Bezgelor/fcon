@@ -1,0 +1,83 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Reckoning mock A: The Bill</title><style>
+@font "Azeret Mono" azeret-mono 400 normal;
+@font "Azeret Mono" azeret-mono 600 normal;
+@font "Familjen Grotesk" familjen-grotesk 400 normal;
+@font "Familjen Grotesk" familjen-grotesk 700 normal;
+/*COMMON.CSS*/
+#dev{--bg:#f8fbf7;--band:#e0efe1;--ink:#1a2a21;--dim:#4f6357;--rule:#a9c7b0;--hard:#1a2a21;--a:#2f8a57;--o:#3f5fc4;--red:#c02d28;--hole:#dfe5df;--good:#1f6e42;font:400 16px/1.5 "Familjen Grotesk",system-ui,sans-serif}
+#dev[data-theme=dark]{--bg:#15201b;--band:#1c2c24;--ink:#dcebe1;--dim:#9db3a5;--rule:#35503f;--hard:#9db3a5;--a:#3fa56b;--o:#6f8df0;--red:#ff7b72;--hole:#0c1410;--good:#6fd09a}
+.m{font-family:"Azeret Mono",ui-monospace,monospace;font-size:.84em;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+/* the paper: feed holes down both edges, a perforation inside each */
+.paper{position:relative;padding:0 44px}
+.paper:before,.paper:after{content:"";position:absolute;top:0;bottom:0;width:30px;background:radial-gradient(circle at 50% 12px,var(--hole) 0 5.5px,transparent 6px) 0 0/30px 24px;border-right:1px dashed var(--rule)}
+.paper:before{left:0}.paper:after{right:0;border-right:0;border-left:1px dashed var(--rule)}
+.in{padding:0 20px 56px;max-width:1120px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 26px;padding:18px 0 14px;border-bottom:3px double var(--hard)}
+.top .br{font-weight:700;font-size:23px;letter-spacing:-.02em;margin-right:auto}.top button{padding:6px 0;border-bottom:2px solid transparent}.top button:hover,.top .on{border-color:var(--ink)}
+h1{font-size:clamp(34px,6.2cqi,64px);line-height:1;letter-spacing:-.035em;font-weight:700;text-wrap:balance}
+h2{font-size:22px;letter-spacing:-.015em;font-weight:700;margin:44px 0 12px}
+.lead{max-width:52ch;margin-top:14px;font-size:18px}
+.hero{padding:44px 0 34px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:40px;align-items:end}
+.act{display:inline-block;margin-top:20px;background:var(--ink);color:var(--bg);padding:11px 18px;font-weight:700}.act:hover{background:var(--a);color:#fff}
+.slip{border:1px solid var(--hard);padding:14px 16px;background:var(--bg)}.slip div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.slip .t{border-top:1px solid var(--hard);margin-top:6px;padding-top:8px;font-weight:700}
+.fil{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.fil button{border:1px solid var(--rule);padding:7px 12px}.fil button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* banded rows */
+.reg{border-top:1px solid var(--hard);border-bottom:1px solid var(--hard)}
+.rw{display:grid;gap:4px 16px;align-items:baseline;padding:11px 10px;width:100%}.reg>*:nth-child(even) .rw,.reg>.rw:nth-child(even){background:var(--band)}
+.rw.hd{color:var(--dim);font-size:14px;padding:7px 10px;border-bottom:1px solid var(--rule)}
+button.rw:hover{box-shadow:inset 4px 0 0 var(--a)}
+.home .rw{grid-template-columns:minmax(0,2.2fr) minmax(0,1.6fr) 5rem 4rem 6rem 8rem}.r{text-align:right}.home .rw b{font-size:17px}
+.bill .rw{grid-template-columns:2.2rem minmax(0,2fr) 8.5rem 5rem 7rem 7rem 4.5rem}
+.lost{color:var(--red)}.won{color:var(--good)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;padding:34px 0 26px}
+.stamp{border:4px double currentColor;color:var(--good);padding:9px 18px 7px;font-weight:700;font-size:25px;line-height:1.05;transform:rotate(-7deg);text-align:center;letter-spacing:-.01em}.stamp small{display:block;font-size:13px;font-weight:400;letter-spacing:0}
+.form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--hard);border-width:1px 0 0 1px;margin-bottom:30px}.form div{border:1px solid var(--hard);border-width:0 1px 1px 0;padding:7px 11px 9px}.form dt{font-size:13px;color:var(--dim)}.form dd{font-size:16px}
+.open{padding:18px 10px 24px;border-bottom:1px solid var(--rule);border-top:1px solid var(--rule);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px 38px}.open h3{font-size:16px;margin-bottom:10px}.open .wide{grid-column:1/3}
+.ls{list-style:none;padding:0;display:grid;gap:6px}.ls li{display:grid;grid-template-columns:4.4em minmax(0,1fr);gap:8px}
+.sum .rw{border-top:3px double var(--hard);font-weight:700;background:var(--bg)!important}
+table{border-collapse:collapse;width:100%;min-width:520px}th,td{padding:9px 10px;text-align:right;font-weight:400}th:first-child,td:first-child{text-align:left}thead th{color:var(--dim);font-size:14px;border-bottom:1px solid var(--rule);vertical-align:bottom}tbody tr:nth-child(odd){background:var(--band)}tfoot td{border-top:3px double var(--hard);font-weight:700}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--dim);margin:8px 0 0}.key i{display:inline-block;width:14px;height:10px;margin-right:6px;background:var(--a)}
+.note{color:var(--dim);font-size:15px;max-width:66ch;margin-top:12px}
+.cmp .rw{grid-template-columns:minmax(0,1.3fr) 6rem 6rem minmax(90px,1.2fr) 9rem;align-items:center}.pair{display:grid;gap:2px}.pair i{height:7px;background:var(--a);border-radius:0 4px 4px 0}.pair i+i{background:var(--o)}
+.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:20px 0 8px}.pick button,.pick .x{padding:11px 0;border-top:1px solid var(--rule);width:100%;align-self:start}.pick .x{color:var(--dim)}.pick b{font-weight:700}.pick button[aria-pressed=true] b:before{content:"✓ "}
+/* plugin */
+.pl{--ink:#e4e1d8;--dim:#a3adb4;--rule:#3d4348;--a:#4fae78;--band:#202a26;--red:#ff8a7a;font-family:"Familjen Grotesk",sans-serif;font-size:15px}
+.pl h1{font-size:30px}.pl h2{font-size:18px;margin:26px 0 8px}.pl .st{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 30px}
+.li{display:flex;justify-content:space-between;gap:14px;padding:8px 9px}.li:nth-child(odd){background:var(--band)}.li small{display:block;color:var(--dim);font-size:14px}.li .m{white-space:nowrap;font-size:15px}.tt{border-top:3px double #8d979e;background:none!important;font-weight:700}
+@container(max-width:860px){.home .rw{grid-template-columns:minmax(0,1fr) 5rem 4rem 6rem}.home .h1x{display:none}.home .rw .sv{grid-column:1/5;grid-row:2;font-size:14px;color:var(--dim)}.home .hd .sv{display:none}.home .ag{display:none}.bill .rw{grid-template-columns:1.6rem minmax(0,1fr) 8rem 4.4rem 5.6rem 3.6rem}.bill .he{display:none}}
+@container(max-width:620px){.paper{padding:0 0 0 22px}.paper:after{display:none}.paper:before{width:20px;background-size:20px 24px;background-image:radial-gradient(circle at 50% 12px,var(--hole) 0 4.5px,transparent 5px)}.in{padding:0 14px 40px}
+.hero,.head,.open,.pl .st{grid-template-columns:minmax(0,1fr)}.open .wide{grid-column:1}.form,.pick{grid-template-columns:minmax(0,1fr)}.form{grid-template-columns:1fr 1fr}.stamp{justify-self:start}.hero{padding:30px 0 26px;gap:26px}
+.top .br{flex:1 1 100%}.home .rw{grid-template-columns:minmax(0,1fr) auto auto}.home .rw .sv{grid-column:1/4}.home .hd,.bill .hd{display:none}.home .res{order:0}
+.bill .rw{grid-template-columns:1.4rem minmax(0,1fr) auto;gap:2px 8px}.bill .rw .rs{grid-column:2;grid-row:2}.bill .rw .ti{grid-row:1;grid-column:3}.bill .rw .dm{display:none}.bill .rw .de{grid-row:2;grid-column:3}.bill .de:after{content:attr(data-w)}.home .rw{grid-template-columns:minmax(0,1fr) auto!important}.home .rw .sv{grid-column:1!important;grid-row:2}.home .rw .dn{display:none}.home .rw .res{grid-row:2;grid-column:2}.home .res:before{content:attr(data-w)}
+.cmp .rw{grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px}.cmp .pair{grid-column:1/4;grid-row:2}.cmp .dif{grid-column:1/4;grid-row:3;text-align:left}.cmp .hd .pair,.cmp .hd .dif{display:none}}
+</style></head><body><div id=bar></div><div id=dev></div><script>
+/*COMMON.JS*/
+const res=r=>r.l?`${r.l} failed`:"none failed";
+start({title:"A. The Bill.",
+shell:c=>`<div class=paper><div class=in><header class=top><button class=br ${attr({screen:"home"})}>Reckoning</button><button class="${S.screen!="compare"?"on":""}" ${attr({screen:"home"})}>Runs</button><button class="${S.screen=="compare"?"on":""}" ${attr({screen:"compare"})}>Compare</button><button ${attr({screen:"plugin"})}>DRED plugin</button></header>${c}</div></div>`,
+home(){return`<section class=hero><div><h1>Every run comes with a bill.</h1><p class=lead>Reckoning goes through a dungeon or expedition you've played and lists every fight: who did what, and what each mistake cost.</p><button class=act ${attr({screen:"plugin"})}>Get the DRED plugin</button></div>
+<div class=slip role=img aria-label="Sample statement for one player"><div><b>Huck Ironside</b><span class=m>Jan 14</span></div><div><span>Aethros, defeated</span><span class=m>4:36</span></div><div><span>Stormtalon, failed once</span><span class=m>2:01</span></div><div><span>Stormtalon, defeated</span><span class=m>4:49</span></div><div class=t><span>Total deaths</span><span class="m lost">15</span></div></div></section>
+<h2 style="margin-top:14px">Latest runs</h2><div class=fil role=group aria-label=Server>${["All servers",...SV].map((s,i)=>`<button aria-pressed=${S.sv==i-1} ${attr({sv:i-1})}>${s}</button>`).join("")}</div>
+<div class="reg home"><div class="rw hd"><span>Run</span><span class=sv>Server and version</span><span class=r>Length</span><span class=r>Deaths</span><span class=r>Pulls</span><span class="r ag">Shared</span></div>${runs().map(r=>`<button class=rw ${attr({screen:"run"})}><span><b>${r.n}</b> ${grp(r.g)}</span><span class=sv>${SV[r.sv]}</span><span class="r m">${tm(r.len)}</span><span class="r m dn">${r.d}</span><span class="r res ${r.l?"lost":"won"}" data-w="${r.d} ${r.d==1?"death":"deaths"}, ">${res(r)}</span><span class="r ag">${r.ago}</span></button>`).join("")}</div>
+<p class=note>Runs on different servers or versions are listed together, but never ranked against each other.</p>`},
+run(){const R=RUN,K=kills(R);return`<section class=head><h1>Stormtalon's Lair</h1><div class=stamp>Settled<small>27 min 42 s, 15 deaths</small></div></section>
+<dl class=form><div><dt>Server</dt><dd>Bezgelor 1.2.12</dd></div><div><dt>Date</dt><dd>${R.when}</dd></div><div><dt>Group</dt><dd>5 players</dd></div><div><dt>Time in fights</dt><dd>${tm(R.fight)} of ${tm(R.len)}</dd></div><div><dt>Damage</dt><dd>${k(R.tot)}</dd></div><div><dt>Checked by</dt><dd>One player's record. The server hasn't confirmed it.</dd></div></dl>
+<div class="reg bill"><div class="rw hd"><span></span><span>Fight</span><span class=rs>Result</span><span class="r ti">Time</span><span class="r dm">Damage</span><span class="r dm he">Healing</span><span class="r de">Deaths</span></div>
+${R.pulls.map(p=>{const o=S.fight==p.i;return`<div><button class=rw aria-expanded=${o} ${attr({fight:o?-1:p.i})}><span class=m>${o?"−":"+"}</span><b>${p.name}</b><span class="rs ${p.win?"won":"lost"}">${p.win?"Defeated":`Failed, ${p.left}% left`}</span><span class="r m ti">${tm(p.d)}</span><span class="r m dm">${k(p.tot)}</span><span class="r m dm he">${k(p.htot)}</span><span class="r m de" data-w="${p.deaths.length==1?" death":" deaths"}">${p.deaths.length}</span></button>
+${o?`<div class=open><div><h3>Damage</h3>${bars(byP(p.dmg,p.d,"damage"),k)}</div><div><h3>Healing</h3>${bars(byP(p.heal,p.d,"healing"),k)}</div><div class=wide><h3>Deaths</h3><ul class=ls>${p.deaths.map(d=>`<li><span class=m>${tm(d.t-p.s)}</span><span><b>${who(d.p)}</b> to ${d.a}, ${num(d.over)} more than they could take</span></li>`).join("")}</ul></div></div>`:""}</div>`}).join("")}
+</div><div class="bill sum"><div class=rw><span></span><span>Total</span><span class=rs>3 defeated, 2 failed</span><span class="r m ti">${tm(R.fight)}</span><span class="r m dm">${k(R.tot)}</span><span class="r m dm he">${k(R.htot)}</span><span class="r m de" data-w=" deaths">${R.deaths.length-1}</span></div></div><p class=note>One more death happened between fights: the Stalker fell 61 meters.</p>
+<h2>What killed whom</h2><div class=scroll><table><thead><tr><th>Killer</th>${P.map((p,i)=>`<th>${p.hid?p.n:p.n.split(" ")[0]}</th>`).join("")}<th>Total</th></tr></thead><tbody>${K.map(x=>`<tr><td>${x.by}</td>${x.p.map(n=>`<td class=m>${n||"–"}</td>`).join("")}<td class="m lost">${x.n}</td></tr>`).join("")}</tbody><tfoot><tr><td>Total</td>${P.map((_,i)=>`<td class=m>${R.deaths.filter(d=>d.p==i).length}</td>`).join("")}<td class=m>${R.deaths.length}</td></tr></tfoot></table></div>
+<h2>Group health through the run</h2><div data-ch=health></div><p class=key><span><i></i>Average health of the group</span><span><i style="background:var(--red);width:10px;border-radius:50%"></i>A death</span></p>
+<p class=note>Two players appear by class only. They haven't agreed to show their names.</p><button class=act ${attr({screen:"compare"})}>Compare with another run</button>`},
+compare(){const O=OLD[S.other];return`<section class=head style="padding-bottom:6px"><h1>Two bills, side by side</h1></section><p class=lead>Stormtalon's Lair, 5 players, Bezgelor 1.2.12. January 14 against:</p>
+<div class=pick>${OLD.map((o,i)=>`<button aria-pressed=${S.other==i} ${attr({other:i})}><b>${o.date}</b><br>${tm(o.len)}, ${o.deaths.length} deaths</button>`).join("")}${NOPE.map(x=>`<div class=x><b>${x[0]}</b><br>Can't be compared. ${x[1]}</div>`).join("")}</div>
+<p class=key><span><i></i>January 14</span><span><i style="background:var(--o)"></i>${O.date}</span></p>
+${metrics(RUN,O).map(([t,r])=>`<h2 style="margin-top:30px">${t}</h2><div class="reg cmp"><div class="rw hd"><span></span><span class=r>Jan 14</span><span class=r>${O.date.replace("January","Jan")}</span><span class=pair></span><span class="r dif">Difference</span></div>${r.map(x=>{const m=Math.max(x.x,x.y)||1;return`<div class=rw><span>${x.l}</span><span class="r m">${x.X}</span><span class="r m">${x.Y}</span><span class=pair aria-hidden=true><i style="width:${x.x/m*100}%"></i><i style="width:${x.y/m*100}%"></i></span><span class="r dif ${x.good>0?"won":x.good<0?"lost":""}"><span class=m>${x.d}</span>${x.good?x.good>0?" better":" worse":""}</span></div>`}).join("")}</div>`).join("")}`},
+plugin(){return`<div class=pl><h1>Your account</h1><p style="color:var(--dim)">Huck Ironside, Warrior, on Bezgelor. ${ME.hours} on record.</p><div class=st><div><h2>Runs</h2><div class=li>Finished<span class=m>${ME.done}</span></div><div class=li>Given up<span class=m>${ME.failed}</span></div><div class="li tt">All runs<span class=m>${ME.runs}</span></div>
+<h2>Best figures</h2>${ME.rec.map(r=>`<div class=li><span>${r[0]}<small>${r[2]}</small></span><span class=m>${r[1]}</span></div>`).join("")}</div>
+<div><h2>Deaths by creditor</h2>${ME.cause.map(c=>`<div class=li>${c[0]}<span class=m>${c[1]}</span></div>`).join("")}<div class="li tt">All deaths<span class=m style="color:var(--red)">${ME.deaths}</span></div></div></div>
+<h2>Small print</h2><div class=st>${ME.fun.map(f=>`<div class=li style="background:none;border-top:1px solid var(--rule)"><span>${f[0]}<small>${f[2]}</small></span><span class=m>${f[1]} times</span></div>`).join("")}</div>
+<h2>Last runs</h2>${LAST.map(r=>`<button class=li style="width:100%" ${attr({screen:"run"})}><span>${r.n}<small>${grp(r.g)}, ${r.ago}</small></span><span class=m>${tm(r.len)}, ${r.d} deaths</span></button>`).join("")}${upload()}</div>`},
+charts:{health(w){const R=RUN,H=190,l=40,b=26,x=t=>l+t/R.len*(w-l-4),y=v=>8+(100-v)/100*(H-b-8);return`<svg width=${w} height=${H} role=img aria-label="Group health over 27 minutes. It reaches zero twice, when a pull failed."><g font-family="Azeret Mono" font-size=11 fill="var(--dim)">${[0,50,100].map(v=>`<line x1=${l} x2=${w} y1=${y(v)} y2=${y(v)} stroke="var(--rule)"/><text x=${l-7} y=${y(v)+4} text-anchor=end>${v}%</text>`).join("")}${[0,300,600,900,1200,1500].map(t=>`<text x=${x(t)} y=${H-6} text-anchor=${t?"middle":"start"}>${tm(t)}</text>`).join("")}</g>
+${R.pulls.map(p=>`<rect x=${x(p.s)} y=8 width=${x(p.s+p.d)-x(p.s)} height=${H-b-8} fill="var(--band)"/>`).join("")}<path d="${line(R,x,y)}L${x(R.len)} ${y(0)}L${l} ${y(0)}Z" fill="var(--a)" opacity=.12 /><path d="${line(R,x,y)}" fill=none stroke="var(--a)" stroke-width=2 stroke-linejoin=round />${slices(R,x,H-b-8,8)}${R.deaths.map(d=>`<circle cx=${x(d.t)} cy=${y(0)} r=5 fill="var(--red)" stroke="var(--bg)" stroke-width=2 data-tip="<b>${tm(d.t)}</b> ${who(d.p)} died to ${d.a}"/>`).join("")}</svg>`}}});
+</script></body></html>

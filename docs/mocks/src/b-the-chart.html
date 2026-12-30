@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Reckoning mock B: The Chart</title><style>
+@font "Cabin" cabin 400 normal;
+@font "Cabin" cabin 600 normal;
+@font "Cabin" cabin 700 normal;
+@font "Libre Caslon Text" libre-caslon-text 400 italic;
+/*COMMON.CSS*/
+#dev{--bg:#f5f9fb;--ink:#14283a;--dim:#4c6273;--rule:#c3d2dc;--a:#1f7fb8;--o:#b3277f;--mag:#a51f73;--land:#f1e2b4;--landl:#c9ae62;--w1:#a9cfe6;--w2:#c3deee;--w3:#dbecf5;--w4:#eef6fa;--good:#14694f;font:400 16px/1.5 Cabin,"Gill Sans",system-ui,sans-serif}
+#dev[data-theme=dark]{--bg:#0e1b26;--ink:#d9e6ee;--dim:#96abba;--rule:#294052;--a:#2f93cf;--o:#d9569f;--mag:#ef86bd;--land:#3a3424;--landl:#8d7a45;--w1:#1a4a6b;--w2:#173d58;--w3:#143147;--w4:#112737;--good:#6ccfa9}
+.sea{font-family:"Libre Caslon Text",Georgia,serif;font-style:italic}
+.wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+.top{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;padding:14px 28px;max-width:1160px;margin:0 auto}
+.top .br{font-weight:700;font-size:21px;margin-right:auto;display:flex;gap:9px;align-items:center}.top button{padding:6px 0}.top button:hover,.top .on{color:var(--mag)}
+.tn{font-variant-numeric:tabular-nums}
+h1{font-weight:700;font-size:clamp(32px,5cqi,54px);line-height:1.04;letter-spacing:-.022em;text-wrap:balance}
+h2{font-weight:700;font-size:21px;letter-spacing:-.01em;margin:0 0 12px}
+.sheet{background:var(--w4);border-block:1px solid var(--ink);position:relative}
+.ttl{padding:26px 0 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 30px;align-items:end}.ttl p{color:var(--dim);max-width:60ch}.ttl .rt{text-align:right}.ttl .rt b{font-size:28px;font-weight:600;letter-spacing:-.02em;display:block;line-height:1.15}
+.key{display:flex;flex-wrap:wrap;gap:4px 22px;font-size:14px;color:var(--dim);padding:10px 0 0}.key svg{display:inline-block!important;vertical-align:-3px;margin-right:6px}
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:48px;padding:36px 0 0}
+.legs{display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid var(--ink);margin-bottom:20px}.legs button{padding:9px 13px;font-size:15px;line-height:1.25;border:1px solid transparent;border-bottom:0;margin-bottom:-1px}.legs button[aria-pressed=true]{border-color:var(--ink);background:var(--bg)}.legs small{display:block;color:var(--dim);font-size:13px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 34px;margin-bottom:22px}.facts div span{display:block;color:var(--dim);font-size:14px}.facts b{font-size:23px;font-weight:600;letter-spacing:-.015em}
+.wrap h3{font-size:16px;font-weight:700;margin:22px 0 10px}
+.wr{list-style:none;padding:0}.wr li{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--rule)}.wr small{display:block;color:var(--dim);font-size:14px}.wr li.on{background:linear-gradient(90deg,var(--w3),transparent)}
+.act{display:inline-block;margin-top:22px;border:2px solid var(--mag);color:var(--mag);padding:9px 17px;font-weight:700}.act:hover{background:var(--mag);color:var(--bg)}
+.kk{display:grid;gap:0}.kk div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 0;border-top:1px solid var(--rule)}.kk small{grid-column:1/3;color:var(--dim);font-size:14px}
+footer{color:var(--dim);font-size:15px;padding:34px 0 50px;max-width:66ch}
+.fil{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 8px}.fil button{padding:6px 0;border-bottom:2px solid transparent;color:var(--dim)}.fil button[aria-pressed=true]{color:var(--ink);border-color:var(--mag)}
+.voy{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 12em;gap:22px;align-items:center;width:100%;padding:12px 0;border-top:1px solid var(--rule)}.voy:hover{background:var(--w4)}.voy b{font-size:18px;display:block;line-height:1.25}.voy small{color:var(--dim);font-size:14px;display:block}.voy .e{text-align:right}
+.hero{position:relative}.hero .txt{position:absolute;left:max(28px,calc(50% - 552px));top:40px;width:min(27em,42cqi);background:var(--bg);border:1px solid var(--ink);outline:1px solid var(--ink);outline-offset:3px;padding:22px 24px 24px}.hero h1{font-size:clamp(30px,4cqi,42px)}.hero .txt p{margin-top:10px}
+.pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin:18px 0 26px}.pick>*{border-top:3px solid var(--rule);padding-top:9px;font-size:15px;width:100%;align-self:start}.pick b{display:block;font-size:17px;line-height:1.25}.pick button[aria-pressed=true]{border-color:var(--o)}.pick .x{color:var(--dim)}
+table{border-collapse:collapse;width:100%;min-width:480px}td,th{padding:9px 0 9px 14px;text-align:right;font-weight:400;border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}td:first-child,th:first-child{text-align:left;padding-left:0}thead th{border:0;color:var(--dim);font-size:14px}tbody th{font-weight:700;border-top:1px solid var(--ink);padding-top:16px}.g{color:var(--good)}.w{color:var(--mag)}
+.lab{font-weight:600;margin:22px 0 4px}
+.pl{--ink:#e4e1d8;--dim:#a3adb4;--rule:#3d4348;--a:#3f9fd8;--mag:#ef86bd;--bg:#17191b;--w1:#1f4a63;--w2:#1f3e51;--w3:#1f3341;--w4:#1e2b34;font-family:Cabin,sans-serif;font-size:15px}.pl h1{font-size:28px}.pl .two{gap:32px;padding-top:24px}.pl h2{font-size:18px}.pl .rec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;margin:0 0 26px}.pl .rec b{display:block;font-size:22px;font-weight:600}.pl .rec span{color:var(--dim);display:block;font-size:14px}
+@container(max-width:900px){.hero .txt{width:350px;padding:18px 18px 20px}}@container(max-width:760px){.two{grid-template-columns:minmax(0,1fr);gap:34px}.pick{grid-template-columns:1fr 1fr}.voy{grid-template-columns:minmax(0,1fr) auto;gap:6px 14px}.voy .c{grid-column:1/3;grid-row:2}}
+@container(max-width:620px){table{min-width:0}td,th{padding-left:8px}.wrap{padding:0 16px}.top{padding:12px 16px}.top .br{flex:1 1 100%}.ttl{grid-template-columns:minmax(0,1fr)}.ttl .rt{text-align:left}.hero .txt{position:relative;left:0;top:0;margin:16px 20px 0}.legs{border:0;gap:6px;display:grid}.legs button{border:1px solid var(--rule);margin:0}.pl .rec{grid-template-columns:1fr}}
+</style></head><body><div id=bar></div><div id=dev></div><script>
+/*COMMON.JS*/
+/* the chart symbol for a wreck: a hull line and three masts */
+const wreck=(x,y,c="var(--mag)")=>`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" stroke="${c}" stroke-width=1.7 stroke-linecap=round><path d="M-8 0H8M-4.5 -3V3M0 -5.5V5.5M4.5 -3V3" stroke="var(--bg)" stroke-width=4.5 /><path d="M-8 0H8M-4.5 -3V3M0 -5.5V5.5M4.5 -3V3"/></g>`;
+const wk=`<svg width=20 height=14 viewBox="-10 -7 20 14" style="overflow:visible">${wreck(0,0)}</svg>`;
+let uid=0;
+/* A run drawn as a course: the line is group health, the water under it is tinted by depth, the edge is a minute scale. */
+function course(R,w,H,o={}){
+  const id="c"+(++uid),l=o.l??44,rr=o.r??16,b=30,tp=o.top??40,T=o.T||R.len,x=t=>l+t/T*(w-l-rr),y=v=>tp+(100-v)/100*(H-b-tp),y0=y(0),st=w<560?300:120;
+  const ln=line(R,x,y),area=ln+`L${x(R.len).toFixed(1)} ${y0}L${l} ${y0}Z`,bands=[[0,25,"--land"],[25,50,"--w3"],[50,75,"--w2"],[75,100,"--w1"]];
+  let s=`<svg width=${w} height=${H} role=img aria-label="Group health over ${tm(R.len)}, with ${R.deaths.length} deaths marked as wrecks." font-family="Cabin,sans-serif" font-size=12.5 fill="var(--dim)"><defs><clipPath id=${id}><path d="${area}"/></clipPath></defs><rect x=${l} y=${tp} width=${x(R.len)-l} height=${y0-tp} fill="var(--w4)"/><g clip-path="url(#${id})">${bands.map(([a,z,c])=>`<rect x=${l} y=${y(z)} width=${w} height=${y(a)-y(z)} fill="var(${c})"/>`).join("")}</g>`;
+  s+=[25,50,75,100].map(v=>`<line x1=${l} x2=${x(R.len)} y1=${y(v)} y2=${y(v)} stroke="var(--rule)" stroke-width=1 /><text x=${l-8} y=${y(v)+4} text-anchor=end>${v}</text>`).join("");
+  if(o.names){B.forEach((bo,i)=>{const p=R.pulls.filter(p=>p.b==i),x1=x(p[0].s),x2=x(p.at(-1).s+p.at(-1).d);
+    s+=`<text class=sea x=${(x1+x2)/2} y=${tp-14} text-anchor=middle font-size=${w<560?13:17} fill="var(--ink)">${w<560?bo.n.split(" ")[0]:bo.n}</text><path d="M${x1} ${tp-2}V${tp-8}H${x2}V${tp-2}" fill=none stroke="var(--ink)"/>`})}
+  s+=`<path d="${ln}" fill=none stroke="var(--a)" stroke-width=2 stroke-linejoin=round />`;
+  if(o.pull!=null){const p=R.pulls[o.pull];s+=`<rect x=${x(p.s)} y=${tp} width=${x(p.s+p.d)-x(p.s)} height=${y0-tp} fill=none stroke="var(--mag)" stroke-width=1.5 stroke-dasharray="7 4"/>`}
+  s+=slices(R,x,y0-tp,tp);
+  if(o.pull!=null)s+=R.pulls.map(p=>`<rect x=${x(p.s)} y=${tp} width=${x(p.s+p.d)-x(p.s)} height=16 fill=transparent style="cursor:pointer" ${attr({fight:p.i})}/>`).join("");
+  s+=R.deaths.map((d,i)=>{const pr=R.deaths[i-1],near=pr&&x(d.t)-x(pr.t)<17;d._r=near?((pr._r||0)+1)%4:0;return`<g data-tip="<b>${tm(d.t)}</b> ${who(d.p)} died to ${d.a}, ${d.by}"><rect x=${x(d.t)-11} y=${y0-22-d._r*15} width=22 height=15 fill=transparent />${wreck(x(d.t),y0-14-d._r*15)}</g>`}).join("");
+  let m="";for(let t=0,i=0;t<T;t+=60,i++){const a=x(t),z=x(Math.min(T,t+60));m+=`<rect x=${a} y=${y0} width=${z-a} height=6 fill="${i%2?"var(--bg)":"var(--ink)"}" stroke="var(--ink)" stroke-width=.8 />`;}
+  for(let t=0;t<=T;t+=st)if(x(t)<w-14)m+=`<text x=${x(t)} y=${H-5} text-anchor=middle>${Math.round(t/60)}</text>`;
+  return s+m+`</svg>`}
+const keyr=`<p class=key><span><svg width=18 height=10><path d="M0 6L6 3L12 7L18 2" fill=none stroke="var(--a)" stroke-width=2 /></svg>Group health, percent</span><span><svg width=16 height=11><rect width=16 height=11 fill="var(--w1)"/></svg>Deep: healthy</span><span><svg width=16 height=11><rect width=16 height=11 fill="var(--land)"/></svg>Aground: under 25%</span><span>${wk}A death</span><span>Bottom scale: minutes</span></p>`;
+const rose=`<svg width=24 height=24 viewBox="-12 -12 24 24" aria-hidden=true fill=currentColor><path d="M0-11L2.4-2.4 11 0 2.4 2.4 0 11-2.4 2.4-11 0-2.4-2.4Z" fill=none stroke=currentColor stroke-width=1.2 /><path d="M0-11L2.4-2.4 0 0ZM11 0L2.4 2.4 0 0ZM0 11L-2.4 2.4 0 0ZM-11 0L-2.4-2.4 0 0Z"/></svg>`;
+start({title:"B. The Chart.",
+shell:c=>`<header class=top><button class=br ${attr({screen:"home"})}>${rose}Reckoning</button><button class="${S.screen!="compare"?"on":""}" ${attr({screen:"home"})}>Runs</button><button class="${S.screen=="compare"?"on":""}" ${attr({screen:"compare"})}>Compare</button><button ${attr({screen:"plugin"})}>DRED plugin</button></header>${c}`,
+home(){return`<section class="hero sheet"><div class=txt><h1>See where the run went under.</h1><p>Reckoning charts a dungeon or expedition from start to finish. The line is your group's health. Every wreck is a death.</p><button class=act ${attr({screen:"plugin"})}>Get the DRED plugin</button></div><div data-ch=hero></div></section>
+<div class=wrap style="padding-top:36px"><h2>Latest runs</h2><div class=fil role=group aria-label=Server>${["All servers",...SV].map((s,i)=>`<button aria-pressed=${S.sv==i-1} ${attr({sv:i-1})}>${s}</button>`).join("")}</div>
+${runs().map(r=>`<button class=voy ${attr({screen:"run"})}><span><b>${r.n}</b><small>${grp(r.g)}, ${SV[r.sv]}</small></span><span class=c data-ch=mini data-i=${r.i}></span><span class="e tn"><b>${tm(r.len)}</b><small>${r.d} deaths, ${r.ago.toLowerCase()}</small></span></button>`).join("")}
+<footer>Runs on different servers or versions are listed together, but never ranked against each other.</footer></div>`},
+run(){const R=RUN,p=R.pulls[S.fight]||R.pulls[4],K=kills(R);return`<div class=wrap><section class=ttl><div><h1>Stormtalon's Lair</h1><p>January 14, 2027, 8:12 PM. 5 players on Bezgelor 1.2.12. From one player's record, not confirmed by the server.</p></div><div class="rt tn"><b>${tm(R.len)}</b>3 bosses defeated, ${R.deaths.length} deaths</div></section></div>
+<div class=sheet><div data-ch=main></div></div><div class=wrap>${keyr}
+<div class=two><div><div class=legs role=group aria-label=Fight>${R.pulls.map(q=>`<button aria-pressed=${q.i==p.i} ${attr({fight:q.i})}>${q.name.split(" ")[0]}<small>${q.win?"Defeated":"Failed at "+q.left+"%"}</small></button>`).join("")}</div>
+<h2>${p.name}, pull ${p.no}</h2><div class="facts tn"><div><span>Length</span><b>${tm(p.d)}</b></div><div><span>Damage a second</span><b>${num(p.tot/p.d)}</b></div><div><span>Healing a second</span><b>${num(p.htot/p.d)}</b></div><div><span>Deaths</span><b>${p.deaths.length}</b></div></div>
+<h3>Damage</h3>${bars(byP(p.dmg,p.d,"damage"),k)}<h3>Healing</h3>${bars(byP(p.heal,p.d,"healing"),k)}
+<h3>What killed whom, whole run</h3><div class=kk>${K.map(x=>`<div><b>${x.by}</b><span class=tn>${x.n} ${x.n>1?"deaths":"death"}</span><small>${x.p.map((n,i)=>n?`${who(i)}${n>1?" ×"+n:""}`:"").filter(Boolean).join(", ")}</small></div>`).join("")}</div></div>
+<div><h2>Wrecks: every death, in order</h2><ol class=wr>${R.deaths.map(d=>`<li class="${d.pull==p.i?"on":""}"><span class=tn>${tm(d.t)}</span><span><b>${who(d.p)}</b><small>${d.a}${d.pull<0?"":", "+d.by}</small></span></li>`).join("")}</ol></div></div>
+<button class=act ${attr({screen:"compare"})}>Compare with another run</button><footer>Two players appear by class only. They haven't agreed to show their names.</footer></div>`},
+compare(){const O=OLD[S.other];return`<div class=wrap><section class=ttl><div><h1>Two courses, same water</h1><p>Stormtalon's Lair, 5 players, Bezgelor 1.2.12. Both runs are drawn to the same time scale. January 14 against:</p></div></section>
+<div class=pick>${OLD.map((o,i)=>`<button aria-pressed=${S.other==i} ${attr({other:i})}><b>${o.date}</b>${tm(o.len)}, ${o.deaths.length} deaths</button>`).join("")}${NOPE.map(x=>`<div class=x><b>${x[0]}</b>Can't be compared. ${x[1]}</div>`).join("")}</div></div>
+<div class=sheet><p class="lab wrap">January 14</p><div data-ch=cmpA></div><p class="lab wrap">${O.date}</p><div data-ch=cmpB></div></div><div class=wrap>${keyr}<div class=scroll style="margin-top:30px"><table><thead><tr><th></th><th>January 14</th><th>${O.date}</th><th>Difference</th></tr></thead><tbody>${metrics(RUN,O).map(([t,r])=>`<tr><th colspan=4>${t}</th></tr>${r.map(x=>`<tr><td>${x.l}</td><td>${x.X}</td><td>${x.Y}</td><td class="${x.good>0?"g":x.good<0?"w":""}">${x.d}${x.good?x.good>0?" better":" worse":""}</td></tr>`).join("")}`).join("")}</tbody></table></div><footer></footer></div>`},
+plugin(){const m=ME.cause.map(c=>({n:c[0],v:c[1],tip:c[1]+" deaths"}));return`<div class=pl><h1>Your waters</h1><p style="color:var(--dim)">Huck Ironside, Warrior, on Bezgelor. ${ME.hours}, ${ME.runs} runs, ${ME.done} finished.</p>
+<h2 style="margin-top:22px">Your last run, Stormtalon's Lair</h2><div data-ch=plug></div>
+<div class=two><div><h2>Records</h2><div class=rec>${ME.rec.map(r=>`<div><span>${r[0]}</span><b>${r[1]}</b><span>${r[2]}</span></div>`).join("")}</div><h2>Where you've gone down, ${ME.deaths} deaths</h2>${bars(m,num)}</div>
+<div><h2>Notices to mariners</h2><div class=kk>${ME.fun.map(f=>`<div><b>${f[0]}</b><span class=tn>${f[1]} times</span><small>${f[2]}</small></div>`).join("")}</div><h2 style="margin-top:26px">Last runs</h2><div class=kk>${LAST.map(r=>`<div><b>${r.n}</b><span class=tn>${tm(r.len)}</span><small>${grp(r.g)}, ${r.d} deaths, ${r.ago}</small></div>`).join("")}</div></div></div>${upload()}</div>`},
+charts:{main:w=>{const m=Math.max(0,(w-1160)/2);return course(RUN,w,w<560?270:360,{names:1,pull:(RUN.pulls[S.fight]||RUN.pulls[4]).i,l:m+44,r:m+28,top:46})},
+hero:w=>course(RUN,w,w<620?230:400,{l:w<620?34:Math.max(28,w/2-552)+(w<900?390:490),r:Math.max(16,w/2-552),top:w<620?16:40}),
+cmpA:w=>course(RUN,w,210,{T:Math.max(RUN.len,OLD[S.other].len),l:Math.max(44,(w-1160)/2+44),r:Math.max(16,(w-1160)/2+28),names:1,top:34}),cmpB:w=>course(OLD[S.other],w,210,{T:Math.max(RUN.len,OLD[S.other].len),l:Math.max(44,(w-1160)/2+44),r:Math.max(16,(w-1160)/2+28),names:1,top:34}),
+plug:w=>course(RUN,w,210,{l:32,r:10,names:1,top:32}),
+mini(w,d){const r=RUNS[+d.i],m=mini(r),H=46,x=i=>8+i/59*(w-16),y=v=>3+(100-v)/100*(H-14),ln=m.o.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(v).toFixed(1)).join("");return`<svg width=${w} height=${H} aria-hidden=true><path d="${ln}L${x(59)} ${y(0)}L8 ${y(0)}Z" fill="var(--w2)"/><path d="${ln}" fill=none stroke="var(--a)" stroke-width=1.6 stroke-linejoin=round />${m.de.map(i=>`<g transform="translate(${x(i)} ${H-7}) scale(.62)">${wreck(0,0)}</g>`).join("")}</svg>`}}});
+</script></body></html>

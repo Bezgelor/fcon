@@ -1,6 +1,6 @@
 # FCON: the short spec
 
-**Draft, December 30, 2026. Waiting for Jason's go. Nothing in here is built except the test addon and the sample pages.**
+**Draft, December 30, 2026. The look and the place are settled, the rest waits for Jason's go. Nothing in here is built except the test addon and the sample pages.**
 
 FCON shows players what happened in their dungeon and expedition runs. A small game addon records the fight, DRED reads
 the recording and draws it, and players who want to can share a run on the FCON site.
@@ -55,28 +55,30 @@ the recording and draws it, and players who want to can share a run on the FCON 
 - Different servers or versions never appear side by side. If the version isn't known, the page says so.
 - For Bezgelor, the version comes from a published list of which version ran when. For other servers it's "not known."
 
-## Its own site, or part of DRED's?
+## Where it lives
 
-**Recommendation: its own site and database, with the plugin inside DRED.**
+**Settled by Jason on December 30: its own site and database, like DRED, built as an Express app.** The plugin stays in DRED.
 
-| | Its own site | Part of DRED's site |
-|---|---|---|
-| If run uploads break or flood | Addon updates keep working | Both can suffer |
-| Security | Untrusted uploads stay away from the signed releases | Both sit in the same database |
-| Look | FCON's own | Two looks under one roof |
-| Upkeep | A second service to run, update, and back up | One service |
-| Start | More setup | Faster: sign-in, database, and moderation exist |
-
-It would copy DRED's proven setup (Go, PostgreSQL) and use the same sign-in, so players don't need a new account.
+- **Why its own site:** if run uploads break or flood, addon updates keep working, and untrusted uploads stay away from
+  the signed releases. The cost is a second service to run, update, and back up.
+- **Why Express fits:** DRED's own screens are TypeScript too. The reader and the map drawing become one library that runs
+  in DRED and on the site, so a run looks the same in both and nothing is written twice.
+- **The setup:** Node LTS, Express 5, TypeScript, PostgreSQL, and one container. Pages are made on the server, so a shared
+  link opens fast and works on a phone. No page framework, because the drawing code already exists in the sample pages.
+- **Sign-in:** the same one DRED uses, so players don't need a new account.
+- **Uploads are treated as hostile:** a size limit, a rate limit, only known line types accepted, and every name and number
+  checked again on the site. The raw recording is never shown on a page.
+- **Deploying:** one command puts out a new version and one takes it back. Database changes run first and never remove
+  anything the previous version still needs. Where it runs and what it costs are Jason's decision, later.
 
 ## What has to be built
 
 | Part | Size | Note |
 |---|---|---|
 | Addon | Small | The test addon does the hardest part. Healing, positions, and objectives are new |
-| Reader: from lines to a run | Medium | The same code for DRED and the site, so both show the same numbers |
+| Reader and drawing | Medium | One TypeScript library for DRED and the site. The sample pages are the starting point |
 | Abilities in DRED | Large | Plugins today are a signed description of screens and buttons. DRED needs reviewed abilities to read this one folder, draw a run, and send it. This needs a DRED release |
-| Site | Medium | Upload, run page, compare, delete, and report |
+| Site | Medium | Express app: sign-in, upload, run page, compare, delete, and report |
 | Maps | Small each | One drawing for each dungeon, plus its bosses |
 
 To run it: one small web service, one database, and backups. A shared
@@ -84,8 +86,10 @@ dungeon run should be well under a megabyte once compressed. That's an estimate 
 
 ## Order of work
 
-1. **A real group run first.** Five players, at least one on Windows, on a Bezgelor test world. Measure lines a second,
-   frame rate, healing, positions, and how much one player's game sees. **If this fails, we stop or shrink the plan here.**
+1. **A group run first**, in two parts. [The test plan](3-GROUP-TEST.md) has the details.
+   - **With scripted players:** one real game client and four of Bezgelor's own test players, on a private world. Needs no people.
+   - **With real players:** five people, at least one on Windows, once the first part works.
+   - **If this fails, we stop or shrink the plan here.**
 2. The addon and the reader, with recordings from step 1 as test data.
 3. The plugin screen in DRED. This is already useful to players without any site.
 4. The site with sharing, for a small group of testers.

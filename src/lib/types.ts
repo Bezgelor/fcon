@@ -35,7 +35,15 @@ export interface Attempt {
   /** One number for each player, in the order of `players`. */
   damage: number[];
   healing: number[];
+  taken: number[];
+  /** Every ability, added up. Only servers send enough for this. */
+  detail?: { did: Use[]; took: Blow[] };
 }
+
+/** What one player did with one ability in one attempt. `over` is overkill or overhealing. */
+export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; total: number; most: number; over: number }
+/** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it was deflected. */
+export interface Blow { player: number; by: string; ability: string; n: number; crits: number; total: number; most: number; stopped: number; missed: number }
 
 export interface Death {
   t: number;

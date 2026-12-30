@@ -3,6 +3,9 @@
 **Draft, December 30, 2026. The look and the place are settled, the rest waits for Jason's go. Built so far: the test addon, the sample pages, and a first site that runs on
 one computer with made-up runs ([fcon](../../fcon/README.md)). Nothing is online.**
 
+**Changed on December 30: Bezgelor comes first, and it streams its fights to FCON live. See [Live from Bezgelor](#live-from-bezgelor).
+The addon and the DRED plugin are for other servers and come later. Where the pages below still put the addon first, that section wins.**
+
 FCON shows players what happened in their dungeon and expedition runs. A small game addon records the fight, DRED reads
 the recording and draws it, and players who want to can share a run on the FCON site.
 
@@ -29,6 +32,46 @@ the recording and draws it, and players who want to can share a run on the FCON 
 - Exact numbers are always one click away, as real tables.
 
 **4. Drawn maps for two places:** Stormtalon's Lair and one solo expedition.
+
+## Live from Bezgelor
+
+Jason's direction, December 30: a listener inside Bezgelor sends events to FCON as they happen, FCON keeps them in its own
+database, and pages read only from there. All the fight detail comes along. No rush: design first.
+**Nothing here is built in Bezgelor.** What follows comes from reading its code, not from a running server.
+
+**What the server knows already**
+- Every hit, heal, death, boss pull, wipe, and defeat is signaled inside the server as it happens, with the player and the
+  instance. The database keeps damage and healing only as sums per minute, so reading the database wouldn't be enough.
+- For each hit, the server works out: who, whom, ability, damage, shield, absorbed, overkill, critical, and periodic.
+  Today's signals leave out the ability, the critical, and who cast a heal.
+
+**What Bezgelor would need**
+- One new signal with the full detail, sent where hits and heals are worked out. Listening to the combat log lines isn't
+  enough, because many hits reach the game client inside the spell message instead.
+- A listener that passes on dungeon and expedition runs only, in small batches, about once a second.
+- **The game never waits for FCON.** The listener keeps a limited backlog, numbers its batches, and sends again after a
+  break. If the backlog fills up, it drops the run and says so. It never slows a fight down.
+
+**What FCON would need**
+- An address that takes batches from known servers, each with its own key, and skips a batch it already has.
+- A run that's still going on: a page that grows, and an end after a set time if the server goes quiet.
+- A live connection to the browser. The page draws from the same data, so the map and graph fill in as the fight goes on.
+
+**What that opens up**
+- Watching a guild's boss attempt live, and a "happening now" list.
+- A second screen for the group: who died to what, seconds after a wipe.
+- Replays: a finished run is the same stream, so it can be played again at any speed.
+
+**Open questions**
+| Question | Proposal |
+|---|---|
+| Who may watch live? | The group, and people they give the link to. A live page also tells people where a player is right now |
+| Does watching live help during a fight? | Yes, a little. A delay for everyone outside the group would take care of it |
+| Names | Classes only, as everywhere. Bezgelor sends each player's sign-in id, never a name, so a run shows up under "My runs" |
+| How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
+
+**The draft so far:** `fcon/src/lib/read-server.ts` reads a server's run with every ability added up, and
+`fcon/migrations/002_servers.sql` has the tables. It reads whole runs and isn't connected to the site. For live runs it has to take one batch at a time.
 
 ## The map
 

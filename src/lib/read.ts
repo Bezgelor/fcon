@@ -25,8 +25,8 @@ export const MAX_LINES = 400_000;
 
 export class BadRecording extends Error {}
 
-const CLASSES = ["Warrior", "Medic", "Esper", "Stalker", "Spellslinger", "Engineer"];
-const ROLES: Role[] = ["Tank", "Healer", "Damage"];
+export const CLASSES = ["Warrior", "Medic", "Esper", "Stalker", "Spellslinger", "Engineer"];
+export const ROLES: Role[] = ["Tank", "Healer", "Damage"];
 /** Damage in the last ten seconds before a death counts as its cause. Hits may also arrive just after it. */
 const CAUSE_BEFORE = 10_000, CAUSE_AFTER = 500;
 
@@ -39,6 +39,19 @@ export function markedLines(chatFile: string): string[] {
     if (m) out.push(m[1]);
   }
   return out;
+}
+
+export interface Hit { ms: number; slot: number; by: string; what: string; amount: number }
+export interface Dead { ms: number; slot: number; attempt: number }
+/** Gives each death its cause: the last hit just before it. Both lists are in order of time. */
+export function explain(dead: Dead[], hits: Hit[]): Death[] {
+  let from = 0;
+  return dead.map((d) => {
+    while (from < hits.length && hits[from].ms < d.ms - CAUSE_BEFORE) from++;
+    let cause: Hit | undefined;
+    for (let i = from; i < hits.length && hits[i].ms <= d.ms + CAUSE_AFTER; i++) if (hits[i].slot === d.slot && hits[i].amount > 0) cause = hits[i];
+    return { t: d.ms / 1000, player: d.slot, cause: cause?.what ?? UNKNOWN, by: cause?.by ?? UNKNOWN, attempt: d.attempt };
+  });
 }
 
 /** Turns a recording into a run. Anything it doesn't know is an error, because uploads come from strangers. */
@@ -58,8 +71,7 @@ export function readRecording(text: string): Run {
 
   const players: Player[] = [], attempts: Attempt[] = [], deaths: Death[] = [], health: Run["health"] = [];
   const bosses = new Map<number, string>();
-  const hits: { ms: number; slot: number; by: string; what: string; amount: number }[] = [];
-  const dead: { ms: number; slot: number; attempt: number }[] = [];
+  const hits: Hit[] = [], dead: Dead[] = [];
   let head: { realm: string; place: string; startedAt: number } | undefined;
   let open: { a: Attempt; unit: number } | undefined, end: { ms: number; finished: boolean } | undefined;
   let zero = 0, seq = -1, last = 0;
@@ -102,7 +114,7 @@ export function readRecording(text: string): Run {
         if (!boss) bad("There's no such boss.");
         if (open) bad("A fight started inside another one.");
         if (attempts.length > 200) bad("Too many attempts.");
-        const a: Attempt = { boss: boss!, no: attempts.filter((x) => x.boss === boss).length + 1, start: ms / 1000, length: 0, won: false, left: 100, damage: players.map(() => 0), healing: players.map(() => 0) };
+        const a: Attempt = { boss: boss!, no: attempts.filter((x) => x.boss === boss).length + 1, start: ms / 1000, length: 0, won: false, left: 100, damage: players.map(() => 0), healing: players.map(() => 0), taken: players.map(() => 0) };
         attempts.push(a); open = { a, unit };
         break;
       }
@@ -117,7 +129,7 @@ export function readRecording(text: string): Run {
       }
       case "DMG": { count(3); const s = slot(), unit = int(v[1], 1e10, "The unit"), n = int(v[2], 1e9, "The damage"); if (open?.unit === unit) open.a.damage[s] = (open.a.damage[s] ?? 0) + n; break; }
       case "HEAL": { count(2); const s = slot(), n = int(v[1], 1e9, "The healing"); if (open) open.a.healing[s] = (open.a.healing[s] ?? 0) + n; break; }
-      case "HIT": count(4); hits.push({ ms, slot: slot(), by: word(v[1], 60, "The source"), what: word(v[2], 80, "The ability"), amount: int(v[3], 1e9, "The damage") }); break;
+      case "HIT": { count(4); const s = slot(), n = int(v[3], 1e9, "The damage"); hits.push({ ms, slot: s, by: word(v[1], 60, "The source"), what: word(v[2], 80, "The ability"), amount: n }); if (open) open.a.taken[s] = (open.a.taken[s] ?? 0) + n; break; }
       case "FALL": count(2); { const m = int(v[1], 5000, "The height"); hits.push({ ms, slot: slot(), by: GROUND, what: `Fell ${m} ${m === 1 ? "meter" : "meters"}`, amount: 1 }); } break;
       case "DEAD": count(1); if (dead.length > 2000) bad("Too many deaths."); dead.push({ ms, slot: slot(), attempt: open ? attempts.length - 1 : -1 }); break;
       case "HP": {
@@ -135,12 +147,8 @@ export function readRecording(text: string): Run {
   if (!end) throw new BadRecording("The recording stops before the end of the run.");
   if (health.length < 2) throw new BadRecording("The recording has no health in it.");
 
-  for (const d of dead) {
-    let cause: (typeof hits)[number] | undefined;
-    for (const h of hits) if (h.slot === d.slot && h.amount > 0 && h.ms >= d.ms - CAUSE_BEFORE && h.ms <= d.ms + CAUSE_AFTER) cause = h;
-    deaths.push({ t: d.ms / 1000, player: d.slot, cause: cause?.what ?? UNKNOWN, by: cause?.by ?? UNKNOWN, attempt: d.attempt });
-  }
+  deaths.push(...explain(dead, hits));
   // Totals for players who joined late.
-  for (const a of attempts) for (const list of [a.damage, a.healing]) while (list.length < players.length) list.push(0);
+  for (const a of attempts) for (const list of [a.damage, a.healing, a.taken]) while (list.length < players.length) list.push(0);
   return { ...head, length: end.ms / 1000, finished: end.finished, players, attempts, deaths, health };
 }

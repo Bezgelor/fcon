@@ -51,6 +51,10 @@ database, and pages read only from there. All the fight detail comes along. No r
 - A listener that passes on dungeon and expedition runs only, in small batches, about once a second.
 - **The game never waits for FCON.** The listener keeps a limited backlog, numbers its batches, and sends again after a
   break. If the backlog fills up, it drops the run and says so. It never slows a fight down.
+- **Cost rules, because hits are calculated in the busiest code in the server:**
+  - The signal costs almost nothing when nobody listens.
+  - The listener runs outside the zone's process and has a fixed limit. It drops events before it ever holds up a fight.
+  - The performance work reads the design before anything is built, and a crowd test measures the cost before it ships.
 
 **What FCON would need**
 - An address that takes batches from known servers, each with its own key, and skips a batch it already has.
@@ -67,6 +71,7 @@ database, and pages read only from there. All the fight detail comes along. No r
 |---|---|
 | Who may watch live? | The group, and people they give the link to. A live page also tells people where a player is right now |
 | Does watching live help during a fight? | Yes, a little. A delay for everyone outside the group would take care of it |
+| Are players in by default? | **Open, for Jason.** Fights would leave Bezgelor for another site with its own database. Either everyone is in and can opt out, or only players who said yes are in. Both ways, Bezgelor's privacy page needs a line about it before the first run is sent |
 | Names | Classes only, as everywhere. Bezgelor sends each player's sign-in id, never a name, so a run shows up under "My runs" |
 | How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
 

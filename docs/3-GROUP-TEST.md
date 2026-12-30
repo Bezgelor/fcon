@@ -1,5 +1,7 @@
 # The group test
 
+**Set aside on December 30, 2026.** The first version has no addon, because the server sends the runs itself. This plan is for a later addon.
+
 **Plan, December 30, 2026. Not run yet.** It answers one question: can one player's game record a five-player run well enough
 to draw the page we chose?
 

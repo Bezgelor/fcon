@@ -1,37 +1,28 @@
 # FCON: the short spec
 
-**Draft, December 30, 2026. The look and the place are settled, the rest waits for Jason's go. Built so far: the test addon, the sample pages, and a first site that runs on
-one computer with made-up runs ([fcon](../../fcon/README.md)). Nothing is online.**
+**Draft, December 30, 2026. The design is settled. Built so far: the sample pages, a first site that runs on one computer
+with made-up runs ([fcon](../../fcon/README.md)), and the draft of the stream protocol. Nothing is online.**
 
-**Changed on December 30: Bezgelor comes first, and it streams its fights to FCON live. See [Live from Bezgelor](#live-from-bezgelor).
-The addon and the DRED plugin are for other servers and come later. Where the pages below still put the addon first, that section wins.**
-
-FCON shows players what happened in their dungeon and expedition runs. A small game addon records the fight, DRED reads
-the recording and draws it, and players who want to can share a run on the FCON site.
+FCON shows players what happened in their dungeon and expedition runs. The game server streams each run to the FCON site
+while it's being played. Players install nothing.
 
 - **Look:** [the hand-drawn field map](mocks/f-fcon-field.html). A dungeon without a drawing shows the pencil health graph alone.
 - **Words:** the ones players already use: players, runs, attempts, deaths. The army is in the look.
-- **What we know works:** [the feasibility page](1-FEASIBILITY.md). It was tested solo, on Linux, on NexusForever.
 
 ## The first version
 
-**1. The addon** records in dungeons and expeditions only.
-- It writes damage, healing, deaths, health, group members, and objectives.
-- It turns the game's "save chat to a file" setting on when a run starts and back to where it was when the run ends.
-  If the player already saves chat, their file is split at the start and end of the run, and nothing is lost.
-- It's an ordinary addon in DRED's catalog. The plugin offers to install it.
+**No DRED plugin and no addon** (Jason, December 30). The server knows more than one player's game client does, so neither is needed.
 
-**2. The DRED plugin** works without an account and without sharing.
-- Your last runs, records, funny moments, what kills you, and the full page for each run.
-- It reads only the lines the addon marked. Chat in the same file is never stored, shown, or sent.
-- It offers to delete the files the addon caused. It never offers to delete chat the player was saving anyway.
+1. **Bezgelor sends its runs** to FCON as they happen, with all the fight detail.
+2. **The site** keeps them in its own database and shows them.
+   - One page per run, live or afterward: map or health graph, attempts, damage done and taken, healing, deaths, and what killed whom.
+   - Compare two runs of the same dungeon, with the same group size, on the same server and version.
+   - "My runs" for players who sign in, with their records, funny moments, and what kills them. The plugin was going to show these.
+   - Exact numbers are always one click away, as real tables.
+3. **The front page** plays a public run live, or an older run with the names replaced.
+4. **Drawn maps for two places:** Stormtalon's Lair and one solo expedition.
 
-**3. The site** shows shared runs.
-- One page per run: map or health graph, attempts, damage, healing, deaths, and what killed whom.
-- Compare two runs of the same dungeon, with the same group size, on the same server and version.
-- Exact numbers are always one click away, as real tables.
-
-**4. Drawn maps for two places:** Stormtalon's Lair and one solo expedition.
+Another server project can join by writing a sender for [the protocol](../../fcon/protocol/README.md). A server without one isn't covered in this version.
 
 ## Live from Bezgelor
 
@@ -75,8 +66,7 @@ database, and pages read only from there. All the fight detail comes along. No r
 **Who may watch, and what the front page plays** (Jason, December 30)
 - **A run is private:** the group sees it, and anyone they give the link to. It can be made public.
 - **Names:** everyone who can open a run sees the character and guild names in it, also when it's public. Jason: "we'll adjust
-  as we need to." A player who said no to FCON appears by class only. This is for runs a server sends. Recordings that
-  players upload keep the stricter rule under [Sharing and names](#sharing-and-names) for now.
+  as we need to." A player who said no to FCON appears by class only.
 - **While a public run is going on,** the front page shows it live.
 - **When there's none, it plays an older run,** picked at random. Character and guild names are replaced, and the date is only
   relative: "5 days ago" or "a week ago".
@@ -110,80 +100,65 @@ database, and pages read only from there. All the fight detail comes along. No r
 - **The handwriting** is a fixed list of sentences filled in from the data. It teases you, the bosses, and the ground,
   never the other players.
 
-## Sharing and names
-
-| Question | Proposal |
-|---|---|
-| Is sharing on? | Off until the player turns it on. Everything on their own computer works without it |
-| Who sees a shared run? | Anyone with the link. Listing it on the front page is a second choice |
-| Other players' names? | DRED replaces them with their class **before** sending, so the site never receives them |
-| When does a name appear? | When that player shares the same run and chooses to show their name |
-| Can I take it back? | Yes, one run or all of them, at any time. The recording and the page both go |
-| How long is the recording kept? | 90 days, so we can fix reading mistakes. After that only the results stay |
-
 ## Trust and fairness
 
-- Every run says "Reported by one player, not confirmed by the server" until a server can confirm it.
-- **No rankings in the first version.** A recording is a text file, and a text file can be edited.
-- Different servers or versions never appear side by side. If the version isn't known, the page says so.
-- For Bezgelor, the version comes from a published list of which version ran when. For other servers it's "not known."
+- A run says which server recorded it. Only servers with a key can send runs.
+- **No rankings in the first version.** Each server project vouches for its own runs only.
+- Runs on different servers or versions are never compared.
 
 ## Where it lives
 
-**Settled by Jason on December 30: its own site and database, like DRED, built as an Express app.** The plugin stays in DRED.
+**Settled by Jason on December 30: its own site and database, like DRED, built as an Express app.**
 
-- **Why its own site:** if run uploads break or flood, addon updates keep working, and untrusted uploads stay away from
-  the signed releases. The cost is a second service to run, update, and back up.
-- **Why Express fits:** DRED's own screens are TypeScript too. The reader and the map drawing become one library that runs
-  in DRED and on the site, so a run looks the same in both and nothing is written twice.
+- **Why its own site:** if FCON breaks or gets flooded, addon updates keep working, and data from other servers stays away
+  from the signed releases. The cost is a second service to run, update, and back up.
+- **Why Express fits:** the drawing code is TypeScript and runs on the server and in the browser, so nothing is written twice.
 - **The setup:** Node LTS, Express 5, TypeScript, PostgreSQL, and one container. Pages are made on the server, so a shared
   link opens fast and works on a phone. No page framework, because the drawing code already exists in the sample pages.
 - **Sign-in:** the same one DRED uses, so players don't need a new account.
-- **Uploads are treated as hostile:** a size limit, a rate limit, only known line types accepted, and every name and number
-  checked again on the site. The raw recording is never shown on a page.
+- **Streams are treated with care:** each server has its own key, with limits on size and speed, and every name and number is
+  checked again on the site.
 - **Deploying:** one command puts out a new version and one takes it back. Database changes run first and never remove
   anything the previous version still needs. Where it runs and what it costs are Jason's decision, later.
 
 ## What has to be built
 
-| Part | Size | Note |
-|---|---|---|
-| Addon | Small | The test addon does the hardest part. Healing, health, and objectives are new |
-| Reader and drawing | Medium | One TypeScript library for DRED and the site. The sample pages are the starting point |
-| Abilities in DRED | Large | Plugins today are a signed description of screens and buttons. DRED needs reviewed abilities to read this one folder, draw a run, and send it. This needs a DRED release |
-| Site | Medium | Express app: sign-in, upload, run page, compare, delete, and report |
-| Maps | Small each | One drawing for each dungeon, plus its bosses |
+| Part | Where | Size | Note |
+|---|---|---|---|
+| Receiver and live pages | FCON | Medium | Takes the stream, keeps the run, and draws it as it grows |
+| Front page replay | FCON | Small | Names are replaced on the server |
+| Signal and sender | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
+| Opt-out setting and privacy page | Bezgelor | Small | Both before the first run is sent |
+| Maps | FCON | Small each | One drawing for each dungeon, plus its bosses |
 
-To run it: one small web service, one database, and backups. A shared
-dungeon run should be well under a megabyte once compressed. That's an estimate until step 1 measures it.
+The first site still has a door for players' uploads, with keys for DRED. That comes out when the receiver goes in.
+
+To run it: one small web service, one database, and backups.
 
 ## Order of work
 
-1. **A group run first**, in two parts. [The test plan](3-GROUP-TEST.md) has the details.
-   - **With scripted players:** one real game client and four of Bezgelor's own test players, on a private world. Needs no people.
-   - **With real players:** five people, at least one on Windows, once the first part works.
-   - **If this fails, we stop or shrink the plan here.**
-2. The addon and the reader, with recordings from step 1 as test data.
-3. The plugin screen in DRED. This is already useful to players without any site.
-4. The site with sharing, for a small group of testers.
-5. Open to everyone, once names and deletion have been tested by someone who didn't build them.
+1. The receiver, the live page, and the replay, fed by a pretend server on one computer. Bezgelor isn't touched.
+2. The signal and the sender in Bezgelor, once the performance work has read the design.
+3. A test on a private world, with scripted players: is everything there, how much data is it, and what does it cost the server?
+   A crowd test follows. **If the cost is too high, we send less detail or stop here.**
+4. The opt-out setting, the privacy page, and word to the players.
+5. A small group of testers, then everyone.
 
 ## Later
 
-- Runs confirmed by the server: it signs a short summary of who, where, how long, and the result.
-- Merging several players' recordings of one run into a fuller picture.
+- **The addon and the DRED plugin,** for servers that don't send their own runs. The groundwork is done and stays here:
+  [the feasibility page](1-FEASIBILITY.md) and [the group test plan](3-GROUP-TEST.md). A plugin would also need new abilities in DRED and a DRED release.
 - More drawn maps, picked by what players run most. Adventures, and larger groups if they come.
-- **For Bezgelor:** deaths per boss, fight length, and boss abilities that never hit anyone, from shared runs only.
-- Rankings, only for confirmed runs, and only within one server and version.
+- **For Bezgelor:** deaths per boss, fight length, and boss abilities that never hit anyone.
+- Rankings, only within one server and version.
 
 ## Risks
 
 | Risk | What we do about it |
 |---|---|
-| Asking for everyone's health costs frame rate | Measure in step 1, and ask less often |
-| One player's game doesn't see the whole fight | Say so on the page. Merge recordings later |
-| The chat file worries players | Say it plainly before turning it on, save only during runs, and offer to delete |
-| Somebody edits a recording | No rankings, and the "not confirmed" line stays |
-| Too few people share | The plugin is worth having alone. The site comes after it |
+| The signal slows down fights | Nothing is collected when nobody listens, events are dropped before a fight waits, and a crowd test comes first |
+| More data than expected | Measure on a private world. Keep the full detail for a limited time and the results for good |
+| Players don't want to be shown | Runs are private at first, everyone can opt out, and that covers older runs too |
+| A public live run shows where players are | The leader decides, and anyone in the group can undo it |
+| No other server project writes a sender | FCON works with Bezgelor alone. The addon stays possible |
 | Drawing falls behind | The health graph covers every dungeon |
-| A server project changes what it sends | The reader reports what's missing instead of guessing |

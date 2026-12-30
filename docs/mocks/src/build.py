@@ -11,3 +11,6 @@ for name in [n for n in ("a-the-bill", "b-the-chart", "c-fight-night", "d-fcon")
     src = re.sub(r'@font "([^"]+)" (\S+) (\d+) (\w+);', face, src)
     src = src.replace("/*COMMON.CSS*/", (here / "common.css").read_text()).replace("/*COMMON.JS*/", (here / "common.js").read_text())
     (here.parent / f"{name}.html").write_text(src); print(name, len(src))
+    if name == "d-fcon":
+        big = src.replace("const BIG=false;", "const BIG=true;"); assert big != src
+        (here.parent / "e-fcon-health.html").write_text(big)

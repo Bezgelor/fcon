@@ -117,8 +117,11 @@ Introduce a player, unit, or ability before you use it.
 - **Never send** chat, account names, email addresses, IP addresses, or positions.
 - `who` is optional: an id for the player's account that means nothing outside your project, and that stays the same from run to run.
   It puts a run under "My runs" for players who sign in to FCON with your project's own sign-in. Never use an account number.
-- `name` and `guild` are optional. Send them only if your players know about it and can say no.
+- `name` and `guild` are optional. Send them only if your players know about it and can say no. Everyone who can open a run sees them.
 - If a player has said no to FCON, still send the player, with class and role but without `who`, `name`, and `guild`.
+- When a player says no later, send `DELETE /stream/v1/players/{who}` with your key. FCON then takes their `who`, `name`, and
+  `guild` out of every run your server sent, and answers `204`, also when it knew nothing about them. Without a `who`, FCON
+  can't find a player again, so don't send `name` or `guild` without it.
 - Tell your players what you send. They should find it before their first run is sent.
 
 ## Keeping it compatible

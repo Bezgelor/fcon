@@ -87,10 +87,15 @@ database, and pages read only from there. All the fight detail comes along. No r
   - Everyone sees the same replay at the same moment, like a channel. A new site with no older runs plays a made-up one that says so.
   - The group's leader makes a run public. Anyone in the group can turn that off again.
 
+**Everyone is in, and anyone can opt out at any time** (Jason, December 30)
+- Players hear about it before the first run is sent, and Bezgelor's privacy page says what goes to FCON: fights, class,
+  level, character and guild names, and an id for the account. It also says that a run can be made public.
+- The setting belongs in the player's Bezgelor account, because it has to work before anything is sent.
+- After a no, new runs carry only the player's class and role. FCON also takes their name and id out of older runs.
+
 **Open questions**
 | Question | Proposal |
 |---|---|
-| Are players in by default? | **Open, for Jason.** Fights would leave Bezgelor for another site with its own database. Either everyone is in and can opt out, or only players who said yes are in. Both ways, Bezgelor's privacy page needs a line about it before the first run is sent. It has to say that names are included and that a run can be made public |
 | How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
 
 **The draft so far:** the protocol and the tables in `fcon/migrations/002_servers.sql`. Nothing receives a stream yet.

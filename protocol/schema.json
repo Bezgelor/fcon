@@ -437,6 +437,14 @@
           "maxLength": 60,
           "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
         }
+      },
+      "dependentRequired": {
+        "name": [
+          "who"
+        ],
+        "guild": [
+          "who"
+        ]
       }
     },
     "unit": {

@@ -32,6 +32,6 @@ test("the document, the schema, and the example know the same kinds and fields",
 test("wrong events are refused, unknown ones are not", () => {
   const no = (e: unknown) => assert.equal(valid(e), false, JSON.stringify(e));
   no({ e: "beat" }); no({ t: -1, e: "beat" }); no({ t: 1.5, e: "beat" }); no({ t: 5, e: "hit", to: "u9" }); no({ t: 5, e: "hit", to: "u9", n: -4 }); no({ t: 5, e: "health", of: { p1: 101 } });
-  no({ t: 5, e: "player", id: "p1", class: "wizard" }); no({ t: 5, e: "player", id: "p 1", class: "medic" }); no({ t: 5, e: "unit", id: "u1", name: "Bad\nname" }); no({ ...events[0], started: "yesterday" }); no({ ...events[0], t: 9 });
+  no({ t: 5, e: "player", id: "p1", class: "wizard" }); no({ t: 5, e: "player", id: "p1", class: "medic", name: "Nobody Can Remove Me" }); no({ t: 5, e: "player", id: "p 1", class: "medic" }); no({ t: 5, e: "unit", id: "u1", name: "Bad\nname" }); no({ ...events[0], started: "yesterday" }); no({ ...events[0], t: 9 });
   assert.ok(valid({ t: 5, e: "x_dance", moves: 3 })); assert.ok(valid({ t: 5, e: "hit", to: "u9", n: 4, x_combo: 2 }));
 });

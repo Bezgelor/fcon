@@ -1,6 +1,7 @@
 # FCON: the short spec
 
-**Draft, December 30, 2026. The look and the place are settled, the rest waits for Jason's go. Nothing in here is built except the test addon and the sample pages.**
+**Draft, December 30, 2026. The look and the place are settled, the rest waits for Jason's go. Built so far: the test addon, the sample pages, and a first site that runs on
+one computer with made-up runs ([fcon](../../fcon/README.md)). Nothing is online.**
 
 FCON shows players what happened in their dungeon and expedition runs. A small game addon records the fight, DRED reads
 the recording and draws it, and players who want to can share a run on the FCON site.
@@ -12,7 +13,7 @@ the recording and draws it, and players who want to can share a run on the FCON 
 ## The first version
 
 **1. The addon** records in dungeons and expeditions only.
-- It writes damage, healing, deaths, health, group members, objectives, and everyone's position about once a second.
+- It writes damage, healing, deaths, health, group members, and objectives.
 - It turns the game's "save chat to a file" setting on when a run starts and back to where it was when the run ends.
   If the player already saves chat, their file is split at the start and end of the run, and nothing is lost.
 - It's an ordinary addon in DRED's catalog. The plugin offers to install it.
@@ -31,9 +32,11 @@ the recording and draws it, and players who want to can share a run on the FCON 
 
 ## The map
 
-- **From the data:** the route, where each attempt started and ended, where people died, and how far they fell.
+- **From the data:** each attempt and how it ended, who died and to what, and how far they fell.
+- **It's a drawing of the place, not a survey.** Building the site showed that the map doesn't need player positions. That
+  takes the biggest risk out of the first version. Positions could add the true route later.
 - **Drawn once for each dungeon:** the ground, and one doodle for each boss. We draw them ourselves. No game art goes in.
-- **If positions are missing or too coarse,** the page falls back to the health graph. Nobody sees an empty map.
+- **A place nobody has drawn yet** shows the health graph alone. Nobody sees an empty map.
 - **The handwriting** is a fixed list of sentences filled in from the data. It teases you, the bosses, and the ground,
   never the other players.
 
@@ -75,7 +78,7 @@ the recording and draws it, and players who want to can share a run on the FCON 
 
 | Part | Size | Note |
 |---|---|---|
-| Addon | Small | The test addon does the hardest part. Healing, positions, and objectives are new |
+| Addon | Small | The test addon does the hardest part. Healing, health, and objectives are new |
 | Reader and drawing | Medium | One TypeScript library for DRED and the site. The sample pages are the starting point |
 | Abilities in DRED | Large | Plugins today are a signed description of screens and buttons. DRED needs reviewed abilities to read this one folder, draw a run, and send it. This needs a DRED release |
 | Site | Medium | Express app: sign-in, upload, run page, compare, delete, and report |
@@ -107,7 +110,7 @@ dungeon run should be well under a megabyte once compressed. That's an estimate 
 
 | Risk | What we do about it |
 |---|---|
-| Asking for positions costs frame rate | Measure in step 1. Ask less often, or drop the map |
+| Asking for everyone's health costs frame rate | Measure in step 1, and ask less often |
 | One player's game doesn't see the whole fight | Say so on the page. Merge recordings later |
 | The chat file worries players | Say it plainly before turning it on, save only during runs, and offer to delete |
 | Somebody edits a recording | No rankings, and the "not confirmed" line stays |

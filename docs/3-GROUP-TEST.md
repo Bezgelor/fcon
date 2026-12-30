@@ -24,11 +24,11 @@ We ask for volunteers only after part 1 works. Everyone is told what's recorded,
 | Question | Good enough | If not |
 |---|---|---|
 | Do all lines arrive? | None missing or doubled | Write less, or use the addon's save file |
-| Does the game stay smooth? | No slowdown a player would notice, with recording on and off compared | Ask for positions less often |
+| Does the game stay smooth? | No slowdown a player would notice, with recording on and off compared | Ask for health less often |
 | Does one client see the whole group? | At least 95% of the boss's lost health is explained by recorded damage | Say so on the page, and merge recordings sooner |
 | Is healing there? | Every healer's casts show up with amounts | The first version leaves healing out |
 | Do deaths and causes match? | Every death, with the right ability, checked against the server's own record | Show "cause not known" |
-| Do positions give a readable route? | The route on paper is recognizably the dungeon | Health graph only, no map |
+| Do positions give a readable route? | The route on paper is recognizably the dungeon | Leave it out. The first map doesn't need it |
 | How big is a run? | Under 1 MB compressed | Drop detail between fights |
 | Does it work on Windows? | The closed file can be read right after the run | Read it when the game exits |
 

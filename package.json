@@ -1,0 +1,27 @@
+{
+  "name": "fcon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test --test-concurrency=1 'dist/test/*.test.js'",
+    "start": "node dist/src/server/main.js",
+    "demo": "npm run build && ./demo.sh"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "openid-client": "^6.9.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

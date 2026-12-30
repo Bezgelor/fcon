@@ -1,0 +1,3 @@
+<Addon Name="RunProbe" Author="Kaihanga" APIVersion="16" Version="0.0.1" Description="Throwaway test: can an addon's lines reach a file on disk? Type /runprobe.">
+  <Script Name="RunProbe.lua"/>
+</Addon>

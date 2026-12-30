@@ -5,8 +5,13 @@
 **Yes, with a small addon.** The original client (1.7.8.16042) writes no structured combat log by itself.
 It does have two ways to get an addon's data onto the disk, and DRED can read both.
 
-Each line says how sure we are: **Proven** (read in the client's code or its own files), **Likely** (strong
-signs, not yet seen running), or **Unknown**. Nothing here has been tried in a running client yet.
+Each line says how sure we are: **Seen** (a test addon did it in the running client), **Proven** (read in the
+client's code or its own files), **Likely** (strong signs, not seen running), or **Unknown**.
+
+The test ran on 30 December 2026 on a local NexusForever world, with the original client on Linux through Proton: one
+level 1 character, four sessions, and one fight against a yeti, which the yeti won. It has not run on Windows, on a
+Bezgelor server, or in a group yet. The addon is in [probe](probe/RunProbe/RunProbe.lua), a few recorded lines are in
+[sample.txt](probe/sample.txt).
 
 ## Where the data comes from
 
@@ -15,17 +20,29 @@ The server sends combat events, the client hands them to addons, and an addon ha
 | | Route A: the chat file | Route B: addon save data |
 |---|---|---|
 | What it is | The client's own "save chat to a file" setting (`chat.saveLog`), off by default. Any line an addon posts to a chat channel is written too | The table an addon returns from `OnSave` |
-| Where | `Documents\NCSOFT\WildStar\ChatLogs\Chat <date> <time>.txt`, a new file each time the setting is turned on (**Proven**) | `%APPDATA%\NCSOFT\WildStar\AddonSaveData\...` (**Proven**, DRED reads it already) |
-| When it reaches the disk | About one second after a line is posted (**Proven**) | At logout, exit, or an interface reload (**Likely**) |
+| Where | `Documents\NCSOFT\WildStar\ChatLogs\Chat <date> <time>.txt`, a new file each time the setting is turned on (**Seen**) | `%APPDATA%\NCSOFT\WildStar\AddonSaveData\...` (**Seen**) |
+| When it reaches the disk | About one second after a line is posted (**Proven**) | At logout and at an interface reload (**Seen**), at exit (**Likely**) |
 | If the game crashes | The last second is lost | Everything since the last save is lost (**Likely**) |
-| Can DRED read it during play? | On Windows, not while the file is open: the client opens it for itself alone (**Proven**). The addon can turn the setting off and on after a fight, which closes the file and starts a new one (**Likely**) | Only after the save |
-| Limits | 499 characters a line on most channels (**Proven**) | Size limit **Unknown** |
-| Catch | **The same file also gets the player's chat, whispers included** (**Likely**) | A reload interrupts play |
+| Can DRED read it during play? | On Windows, not while the file is open: the client opens it for itself alone, and a second Windows program was refused (**Seen**). The addon can turn the setting off and on after a fight, which closes the file and starts a new one that others can read (**Seen**) | Only after the save |
+| Limits | 499 characters a line on every channel tried but Command, which took 1,031 (**Seen**) | Size limit **Unknown** |
+| Catch | **The same file also gets the player's chat.** Say is **Seen**, whispers are **Likely**. It also gets the text of the game's own combat log (**Seen**) | A reload interrupts play |
 
 **Recommendation: route A, one file per fight, with route B as the fallback.** The addon posts short marked lines.
 DRED reads only those lines and never stores, shows, or uploads anything else from the file. The player must be told
 that turning this on makes the game save chat to their own computer, and DRED should offer to delete the files it
 caused after reading them.
+
+**Speed is no problem so far (Seen).** The addon wrote up to 800 lines a second. All 4,269 lines of the first session
+arrived, in order, with none missing or doubled, and the slowest frame took as long at 800 lines a second as at 25
+(37 ms). That was one player alone in the world. A full group with other addons still has to be measured.
+
+**The chat window can stay clean (Proven, not yet tried in play).** The game's main chat tab leaves out the Combat
+channel, which goes to the separate Combat tab. The test used the Debug channel, and that did fill the main tab. So the
+real addon should post on Combat. A player who has changed the chat tabs may see it differently.
+
+**A fallback without any addon (Seen).** With the setting on, the game writes its own combat log into the file as
+sentences: who used what on whom, for how much. It's in the player's language and has no unit numbers, so two monsters
+with the same name can't be told apart. Good enough for simple totals, not for comparing runs.
 
 The original site's logger used route B: its addon page says it writes to the addon's save file, which a separate
 uploader then read. That site refuses automatic reading, so nothing here comes from its pages directly.
@@ -37,7 +54,7 @@ uploader then read. That site refuses automatic reading, so nothing here comes f
 - Damage: who, whom, ability, amount, type, shield, absorbed, glancing, overkill, critical, over time, killing blow
 - Healing: amount, overhealing, absorbed. Life steal and transfers
 - Crowd control, interrupt armor removed, interrupts, deflects, immunity, dispels
-- Deaths, falling damage, resurrections, pets with their owner
+- Deaths (**Seen**: who died, not the killer, so the killer comes from the hits just before), falling damage, resurrections, pets with their owner
 - Around the fight: positions, health, shields, casts, buffs, group members, class, level, zone, and the objectives of
   dungeons and expeditions. These are not in the events. The addon has to ask for them a few times a second
 
@@ -50,18 +67,20 @@ uploader then read. That site refuses automatic reading, so nothing here comes f
 | Positions | Available only by asking repeatedly, so a replay is coarse. Cost in frame rate **Unknown** |
 | Kinds of event | It depends on the server, not only on the client. See below |
 
-**What each server sends** (read in each project's code):
+**What each server sends** (read in each project's code, and tried where it says so):
 
 - **Bezgelor** sends damage, multi-hits, healing, life steal, transference, absorption, crowd control, deflects,
-  immunity, and falling damage. It sends no separate event for a death, an interrupt, a dispel, or a resurrection.
-  A death is still visible through the killing-blow mark on the hit.
-- **NexusForever**, in the revision DRED tested, sends deflects, crowd control and its breaks, and changes to interrupt
-  armor. I found no damage or healing event being built, although both kinds are defined. Whether the client raises them
-  from its other messages is **Unknown**. Until that is tested, promise nothing for NexusForever.
+  immunity, and falling damage. It sends no separate event for an interrupt, a dispel, or a resurrection. For deaths see
+  the next point. Not yet tried with the test addon.
+- **NexusForever** works better than its code suggests (**Seen**). It sends only a few combat events itself, but the
+  client makes damage events from the ability results: caster, target, ability, amount, raw amount, and shield. One fight
+  gave 71 damage events, 2 deflects, and 1 death. The death didn't come from a combat event of the server's either, so
+  Bezgelor should give it too (**Likely**). Healing wasn't tested.
+- Hits can still arrive after the death. The reader has to allow for that.
 
 ## Which server, and which version?
 
-- **Server name: Proven.** The client tells addons the name of the realm. The server's owner chooses that name, so it is a label, not proof.
+- **Server name: Seen.** The client tells addons the name of the realm. The server's owner chooses that name, so it is a label, not proof.
 - **Version: not available today.** The version the client reports to addons is its own (16042). No server version is in it.
 - **How to know it reliably**, weakest first:
   1. The player picks it. Easy, and easy to get wrong.
@@ -84,9 +103,8 @@ are separate packages, and plugins can't have dependencies in the present versio
 
 ## What still has to be proven
 
-One throwaway addon and one short fight on Windows would answer:
-
-1. Do an addon's lines arrive in the file, and does turning the setting off and on work from an addon?
-2. Are whispers written to the same file?
-3. How many lines a second can it take in a five-player fight without a stutter?
-4. Is there a channel that stays out of the player's chat window?
+1. The same test on Windows and against a Bezgelor server.
+2. A real group fight: lines a second, frame rate, and how much of the group's fighting one player's client is told.
+3. Whispers in the file (needs a second player). Until then, treat them as if they are in it.
+4. Healing, interrupts, and falling damage as events.
+5. How often positions can be asked for without costing frames.

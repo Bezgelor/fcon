@@ -17,12 +17,38 @@ while it's being played. Players install nothing.
 2. **The site** keeps them in its own database and shows them.
    - One page per run, live or afterward: map or health graph, attempts, damage done and taken, healing, deaths, and what killed whom.
    - Compare two runs of the same dungeon, with the same group size, on the same server and version.
-   - "My runs" for players who sign in, with their records, funny moments, and what kills them. The plugin was going to show these.
+   - A page for each player, with their runs, records, funny moments, and what kills them. The plugin was going to show these.
+   - Every page has an API counterpart with the same data.
    - Exact numbers are always one click away, as real tables.
 3. **The front page** plays a public run live, or an older run with the names replaced.
 4. **Drawn maps for two places:** Stormtalon's Lair and one solo expedition.
 
 Another server project can join by writing a sender for [the protocol](../../fcon/protocol/README.md). A server without one isn't covered in this version.
+
+## No accounts, and an API for every page
+
+**No sign-in in the first version** (Jason, December 30). FCON has no accounts, and visitors can only read.
+
+- **Each player's page has its own secret address.** Players find it in Bezgelor's player portal, where they're signed in already.
+- **Every page has an API counterpart** that needs no key, so players can use their data elsewhere, on a guild's site for example.
+
+| Page | API |
+|---|---|
+| `/` | `/api/v1/runs` for the public runs, `/api/v1/now` for what the front page is playing |
+| `/p/{player address}` | `/api/v1/players/{player address}` |
+| `/r/{run address}` | `/api/v1/runs/{run address}`, and `/live` after it for a run that's going on |
+| `/r/{run address}/compare?with=…` | The same address under `/api/v1` |
+
+**What follows from that**
+- **The address is the only lock.** Whoever has a player's address sees all of that player's runs, with everyone's names. It's
+  random and too long to guess, search engines are told to stay out, and it never appears on another page.
+- **A name on a run isn't a link** to that player's page. Otherwise one shared run would open everybody's.
+- **The address isn't made from the player's id,** so it can be replaced later without losing any runs.
+- **Changes are made in Bezgelor.** Making a run public and opting out need to know who's asking. Bezgelor knows, and tells FCON
+  with its server key. FCON itself has no buttons that change anything.
+- Other websites may read the API from a browser. There's a limit on requests per minute.
+
+**Later:** asking for a new address, which turns the old one off, and a user name and password on a page (HTTP basic auth).
 
 ## Live from Bezgelor
 
@@ -75,7 +101,7 @@ database, and pages read only from there. All the fight detail comes along. No r
   - It's labeled as a replay, so nobody takes it for a live run.
   - Only finished runs at least three days old are picked. A player who opted out of FCON keeps the whole run out of it.
   - Everyone sees the same replay at the same moment, like a channel. A new site with no older runs plays a made-up one that says so.
-  - The group's leader makes a run public. Anyone in the group can turn that off again.
+  - The group's leader makes a run public, in the game or in the portal. Anyone in the group can turn that off again.
 
 **Everyone is in, and anyone can opt out at any time** (Jason, December 30)
 - Players hear about it before the first run is sent, and Bezgelor's privacy page says what goes to FCON: fights, class,
@@ -115,7 +141,7 @@ database, and pages read only from there. All the fight detail comes along. No r
 - **Why Express fits:** the drawing code is TypeScript and runs on the server and in the browser, so nothing is written twice.
 - **The setup:** Node LTS, Express 5, TypeScript, PostgreSQL, and one container. Pages are made on the server, so a shared
   link opens fast and works on a phone. No page framework, because the drawing code already exists in the sample pages.
-- **Sign-in:** the same one DRED uses, so players don't need a new account.
+- **Sign-in:** none in the first version.
 - **Streams are treated with care:** each server has its own key, with limits on size and speed, and every name and number is
   checked again on the site.
 - **Deploying:** one command puts out a new version and one takes it back. Database changes run first and never remove
@@ -128,10 +154,11 @@ database, and pages read only from there. All the fight detail comes along. No r
 | Receiver and live pages | FCON | Medium | Takes the stream, keeps the run, and draws it as it grows |
 | Front page replay | FCON | Small | Names are replaced on the server |
 | Signal and sender | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
-| Opt-out setting and privacy page | Bezgelor | Small | Both before the first run is sent |
+| Player pages and the API | FCON | Small | The same data as the pages |
+| Player's address, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is sent |
 | Maps | FCON | Small each | One drawing for each dungeon, plus its bosses |
 
-The first site still has a door for players' uploads, with keys for DRED. That comes out when the receiver goes in.
+The first site still has sign-in and a door for players' uploads, with keys for DRED. Both come out when the receiver goes in.
 
 To run it: one small web service, one database, and backups.
 
@@ -159,6 +186,7 @@ To run it: one small web service, one database, and backups.
 | The signal slows down fights | Nothing is collected when nobody listens, events are dropped before a fight waits, and a crowd test comes first |
 | More data than expected | Measure on a private world. Keep the full detail for a limited time and the results for good |
 | Players don't want to be shown | Runs are private at first, everyone can opt out, and that covers older runs too |
+| Somebody passes on a player's address | The page can be read, never changed. A new address comes later, so until then we replace one by hand when asked |
 | A public live run shows where players are | The leader decides, and anyone in the group can undo it |
 | No other server project writes a sender | FCON works with Bezgelor alone. The addon stays possible |
 | Drawing falls behind | The health graph covers every dungeon |

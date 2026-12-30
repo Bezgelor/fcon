@@ -278,6 +278,21 @@
       "if": {
         "properties": {
           "e": {
+            "const": "public"
+          }
+        },
+        "required": [
+          "e"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/public"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "e": {
             "const": "end"
           }
         },
@@ -886,6 +901,25 @@
           "const": "end"
         },
         "finished": {
+          "type": "boolean"
+        }
+      }
+    },
+    "public": {
+      "type": "object",
+      "required": [
+        "t",
+        "e",
+        "on"
+      ],
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/time"
+        },
+        "e": {
+          "const": "public"
+        },
+        "on": {
           "type": "boolean"
         }
       }

@@ -21,6 +21,7 @@
 {"t":93000,"e":"beat"}
 {"t":99000,"e":"alive","id":"p1"}
 {"t":99500,"e":"alive","id":"p2"}
+{"t":120000,"e":"public","on":true}
 {"t":140000,"e":"pull","fight":2,"name":"Aethros","units":["u9"]}
 {"t":190000,"e":"phase","fight":2,"name":"Air"}
 {"t":238000,"e":"hit","from":"p1","to":"u9","ability":101,"n":1330,"over":212,"type":"physical","multi":true}

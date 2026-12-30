@@ -99,6 +99,7 @@ Introduce a player, unit, or ability before you use it.
 | `phase` | `fight`, `name` |
 | `alive` | `id`: a dead player is back |
 | `leave` | `id`: a player left the run |
+| `public` | `on`: `true` makes the run public from now on, `false` makes it private again. Runs start private |
 | `gap` | `lost`: how many events you had to throw away, if you know |
 | `beat` | nothing. "Still here" |
 
@@ -116,13 +117,26 @@ Introduce a player, unit, or ability before you use it.
 
 - **Never send** chat, account names, email addresses, IP addresses, or positions.
 - `who` is optional: an id for the player's account that means nothing outside your project, and that stays the same from run to run.
-  It puts a run under "My runs" for players who sign in to FCON with your project's own sign-in. Never use an account number.
+  It collects a player's runs on one page. Never use an account number.
 - `name` and `guild` are optional. Send them only if your players know about it and can say no. Everyone who can open a run sees them.
 - If a player has said no to FCON, still send the player, with class and role but without `who`, `name`, and `guild`.
 - When a player says no later, send `DELETE /stream/v1/players/{who}` with your key. FCON then takes their `who`, `name`, and
   `guild` out of every run your server sent, and answers `204`, also when it knew nothing about them. Without a `who`, FCON
   can't find a player again, so don't send `name` or `guild` without it.
 - Tell your players what you send. They should find it before their first run is sent.
+
+## Players' pages, and making runs public
+
+FCON has no accounts. A player's page has a secret address, and your project gives it to that player, somewhere they're signed in.
+Whoever has the address can read the page.
+
+| Request, with your key | Answer |
+|---|---|
+| `PUT /stream/v1/players/{who}` | `200` `{"page": "https://fcon.example/p/…", "api": "https://fcon.example/api/v1/players/…"}`. Always the same address for the same player. It works before their first run too |
+| `PUT /stream/v1/runs/{run id}/public` with `{"on": true}` or `{"on": false}` | `204`. For a run that's over. While it's going on, send a `public` event |
+| `DELETE /stream/v1/players/{who}` | `204`. The player said no, see above. Their page is gone too |
+
+Your project decides who may make a run public. We suggest the group's leader, and that anyone in the group can undo it.
 
 ## Keeping it compatible
 

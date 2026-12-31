@@ -1,6 +1,6 @@
 # FCON in Bezgelor: exact design
 
-**Status: December 30, 2026. Nothing is built. The performance work reads this first.**
+**Status: December 30, 2026. Read by the performance work, which agrees with the approach. Its corrections are in here. Being built.**
 Read against Bezgelor `main` at `3211739aee`. The protocol is in [`fcon/protocol`](../../fcon/protocol/README.md), the reasons are in [`2-SPEC.md`](2-SPEC.md).
 
 ## In short
@@ -13,8 +13,9 @@ Read against Bezgelor `main` at `3211739aee`. The protocol is in [`fcon/protocol
   world boss. World bosses have a switch of their own, so they can be turned off without touching the rest.
 
 ```
-zone process ──one bundle a tick──▶ Writer ──one packed batch a second──▶ outbox database ──▶ Sender ──HTTPS──▶ FCON
- (notes only)   bounded, may drop   (one process)   for each run            (its own)        (one per run)
+zone process ──one bundle a tick──▶ Run ──one packed batch a second──▶ Outbox ──▶ outbox database ──▶ Sender ──HTTPS──▶ FCON
+ (notes only)   bounded, may drop   (one per run)                       (one insert     (its own)        (one per run)
+                                                                         for all runs)
 ```
 
 ## 1. What the zone does
@@ -45,30 +46,36 @@ flag and one look at the creature's id.
 | Heal | where the zone handles `:dealt_heal`; lifesteal, Transference, and heals of the shield alone where they're applied, because they have no `:dealt_heal` | The target still has to be alive |
 | Miss | the `:avoided` action | It exists already |
 | Interrupt | `interrupt_creature_cast` and `interrupt_player_cast`, when `by` is known and a cast stopped | |
-| Death, alive again | next to `EventHooks.died` and `EventHooks.resurrected` | |
+| A player's death, alive again | next to `EventHooks.died` and `EventHooks.resurrected` | |
+| A creature's death, or a boss that gives up | `hurt_other_creature`, after the hit's note, when the result is `:killed` or `yielded: true` | `EventHooks.killed` runs before the hit's note, and not for every creature |
 | Player in, player out | where the zone adds and removes `player_info` | Guid, character id, class, level |
 | Unit | first time a guid appears in a note | Creature id, once for each guid |
-| Health | once a second, players and bosses in a fight, only those that changed | 1 note for all of them |
+| Health | once a second when `rem(n, 4) == 2`, away from the tick in which all idle creatures act. Only players and bosses already noted, and only those that changed | 1 note for all of them |
 
 **The hit's detail.** The roll knows the spell, shield, absorb, overkill, and critical. The zone knows what was really lost. The
 `source` map already goes from one to the other (`hit_actions` puts `damage_type` and `periodic` in it). While the flag is set, that
 same merge adds one key with a small tuple. `damage_creature_in_zone`, `hurt_creature`, and `hurt_other_creature` get `source` as an
-optional last argument. Before `source` is kept anywhere (`pending_source`, procs), the key is taken out.
+optional last argument. The key is taken out in the first line of `apply_player_damage` and of the creature path, so nothing after it sees it.
+`source` can also be `nil` or `:vital_drain`. Then there's no detail.
 `:dealt_heal` carries its detail the same way.
 
 **No new action kinds and no new messages inside the zone.** The action loops stay as they are.
 
-**Once a tick**, at the end of `run_creature_tick`: if there are notes, one bounded send, then an empty list. Also when the last
-player leaves, and in `terminate`.
+**Once a tick**, at the end of `run_creature_tick` and before `TickPhases.finish`, so its cost shows up in the slow-tick line: if there are notes, one bounded send,
+then an empty list. An empty zone still has one tick a second, so the last notes leave without a special case. When a zone is stopped, its last tick's notes are
+lost. It has no `terminate`, and trapping exits for this would change how it reacts to linked processes.
 
 ```elixir
-# Same rule as Bezgelor.Events.Buffer: count, send, or drop. Never call.
-if :counters.get(ref, @waiting) < max_waiting,
-  do: (:counters.add(ref, @waiting, n); send(writer, {:notes, key, seq, notes})),
-  else: :counters.add(ref, @dropped, n)
+# Same rule as Bezgelor.Events.Buffer: count, send, or drop. Never call. Process and counter are looked up together, once per send.
+with {pid, ref} <- run_of(key),
+  do:
+    if(:counters.get(ref, @waiting) < max_waiting,
+      do: (:counters.add(ref, @waiting, n); send(pid, {:notes, seq, notes})),
+      else: :counters.add(ref, @dropped, n))
 ```
 
-`seq` goes up also for a dropped bundle. That's how the writer knows a gap is there, and where.
+`seq` goes up also for a dropped bundle. That's how the run's process knows a gap is there, and where. The counter is made anew with its process. Otherwise the
+notes in the mailbox of a process that was killed would count forever, and after a while everything would be dropped.
 
 **Two brakes in the zone:**
 
@@ -90,9 +97,10 @@ Measured alone on a development laptop, with a stand-in for the real code. It is
 
 Not in there: the once-a-second look at health, and more garbage from the short-lived list.
 
-## 2. What the writer does
+## 2. What the run's process does
 
-New app `bezgelor_runs`, built like `bezgelor_events`: one `Writer` process, counters, statistics, and a clean stop.
+New app `bezgelor_runs`, built like `bezgelor_events`: one `Run` process for each run, one `Outbox` process on each machine that does the inserts, statistics, and a clean stop.
+One slow name lookup or one big batch then holds up only its own run, and a broken fight can't use up the others' room.
 
 1. **Opens a run at the first hit between a player and a creature**, not at the door. Walking in and out makes no run.
 2. **Looks people up** once for each player: name, guild, role, opt-out. It uses the main database with a normal, short read. If that
@@ -102,26 +110,27 @@ New app `bezgelor_runs`, built like `bezgelor_events`: one `Writer` process, cou
    `wiped` when no player is left standing, and `reset` when the bosses are out of combat. It doesn't use `encounter_engaged`:
    not every boss has it, and some creatures can go in and out of combat many times a minute. A fight shorter
    than 3 seconds without a death is thrown away.
-4. **Packs one batch a second for each run**, in the protocol's own form, with gzip. It writes them with one insert for all runs.
+4. **Packs one batch a second for each run**, in the protocol's own form, with gzip. The outbox process writes them with one insert for all runs.
 5. **Ends a run** when nobody has been inside for 5 minutes, when the instance goes, or after 12 hours. A world boss's run ends one minute after the boss
    dies, or 5 minutes after the last hit on it. Several tries in that time are one run. It watches the zone's
    process: if that crashes, the run gets a `gap` and an `end`.
 
 After a restart of Bezgelor, runs that were still open in the outbox get their `end`.
 
-**Never more than:** the waiting notes (`max_waiting`), and 1 MB for each batch. When the database is slow, the writer falls behind,
-the counter fills up, and the zones start dropping. Memory stays bounded, and no zone notices.
+**Never more than:** the waiting notes (`max_waiting`), and 1 MB for each batch. When the database is slow, the outbox falls behind,
+each run's counter fills up, and its zone starts dropping. Memory stays bounded, and no zone notices.
 
 ## 3. The outbox: a database of its own
 
-`BezgelorRuns.Repo`, database `bezgelor_runs`, pool of 2. It holds nothing worth a backup: letters on their way, no more.
+`BezgelorRuns.Repo`, database `bezgelor_runs`, pool of 2, with `synchronous_commit = off`, because it may share its disk
+and write-ahead log with the main database. It holds nothing worth a backup: letters on their way, no more.
 
 | Table | Fields |
 |---|---|
 | `runs` | `id` (the run's UUID), `state`, `next` (first batch FCON hasn't confirmed), `written`, `bytes`, `started_at`, `ended_at` |
-| `letters` | `run_id`, `number`, `events`, `body` (the packed batch), `tried`. Key: `run_id`, `number` |
+| `letters` | `run_id`, `number`, `events`, `body` (the packed batch, storage `EXTERNAL`, so PostgreSQL doesn't pack it again), `tried`. Key: `run_id`, `number` |
 
-**This differs from the suggestion of one row a tick in time slices.** One row here is one second of one run, already packed. Ten runs at once
+One row here is one second of one run, already packed. Ten runs at once
 are ten rows a second. That's so few that confirmed rows can simply be deleted, one statement for each run every minute. Slices are
 worth it only if a measurement says so.
 
@@ -148,7 +157,7 @@ In the **main** database, because these have to survive and belong in its backup
 | `fcon_guilds` | `guild_id`, `who`, `page`, `api` |
 | `fcon_runs` | `id`, `world_id`, `difficulty`, `started_at`, `leader_account_id`, `account_ids`, `page`, `public` |
 
-- **Saying no** (portal, Settings): from that moment the writer sends the player with class and role only. Batches of theirs that wait and
+- **Saying no** (portal, Settings): from that moment the run's process sends the player with class and role only. Batches of theirs that wait and
   were never tried are repacked without `who`, `name`, and `guild`. Then `DELETE players/{who}` clears the older runs. It's retried until FCON says yes.
 - **Account closed or a player asks for deletion:** the same steps.
 - **Portal, "My runs":** the player's page, their guild's page, and their last runs with links. The leader of the group can make a run public. Anyone
@@ -184,23 +193,22 @@ An administrator can switch note-taking off while the server runs, for everythin
    A pet's hit belongs to its owner.
 2. **Numbers agree:** the sum of the hits in a run equals the health the units really lost.
 3. **Off is off:** the same fight with and without FCON sends the same packets to the players.
-4. **Writer:** gaps, crashes, restarts, a slow database, and a run nobody finishes. Every batch passes `schema.json`.
+4. **The run's process:** gaps, crashes, killed in the middle of a fight, restarts, a slow database, and a run nobody finishes. Every batch passes `schema.json`.
 5. **Sender:** against a real FCON on the same machine, with FCON stopped and started mid-run.
 6. **World boss:** the simulator's raid group against a world boss, with other players fighting something else close by. Their hits don't show up in the run. A healer
    who never hits the boss does. Two bosses at once make two runs.
 7. **Cost:** the encounter simulator, then a crowd on a test machine, in instances and at a world boss, once off, once on, once with FCON unreachable, and once with the
    outbox stopped. Compared: tick time, message queues, memory, and character saves.
 
-**It doesn't ship if** the zone's tick gets measurably slower with it on, or anything at all changes with it off.
+**It doesn't ship if it's measurably slower.** The same build runs twice with FCON off, and that gives the spread. With FCON on, the zone's tick and delay (p95) must stay within that
+spread, or within 2% if the spread is smaller. The same goes for "off" against a build without this change.
 
 ## 8. Not in this version
 
 Raids, adventures, player against player, the open world apart from its bosses, positions, buffs and debuffs, and casts that hit nothing.
 
-## Questions for the performance work
+## Still open
 
-1. Is the end of `run_creature_tick` the right place for the one send, or is there a better one?
-2. Is one `Writer` for the whole server enough, or do you want one for each run?
-3. One packed row a second for each run instead of time slices: any objection?
-4. Is the once-a-second look at health all right on the idle tick, or should it go on another one?
-5. World bosses are in. Is a tick's lateness the right sign for the zone to stop taking notes, and from how many milliseconds?
+1. From how many milliseconds of lateness the zone stops taking notes.
+2. The limits: waiting notes for each run, and bytes in the outbox.
+3. The day of the crowd test.

@@ -66,6 +66,8 @@ A client leaves out lines it doesn't understand.
 - While a run is quiet, add a batch with a `beat` event every 15 seconds.
 - Keep batches for at least a day. A client that's away longer misses runs. **Keep each player's latest `player` line for good:**
   they're few and small, and a client that was away for a month still needs them.
+- **Keep each run's latest `public` line for good, too.** Otherwise a client that was away goes on showing everybody a run that its group took back.
+- A run's `public` line comes after its batch 0. A client can't do anything with one for a run it doesn't have.
 - **Every line is right as it stands.** Also put a player's latest name into the older batches you still offer, and take older `player` lines out of the
   list. Then nobody who starts reading today finds a name that's no longer meant to be seen.
 - Limit how many clients read at once, and how much one answer holds.

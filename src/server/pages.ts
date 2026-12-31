@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { bossPanel, bossSmall, figure, star } from "../lib/doodles.ts";
 import { hasGraph } from "../lib/graph.ts";
 import { hasMap } from "../lib/map.ts";
@@ -8,6 +10,9 @@ import { GROUND, UNKNOWN, type Attempt, type Run } from "../lib/types.ts";
 import type { Row } from "./db.ts";
 import { data, html, raw, type Html } from "./html.ts";
 import type { Now } from "./live.ts";
+
+/** Changes with the styles, so a new version never shows up in the old ones. */
+const look = createHash("sha256").update(readFileSync(new URL("../../../public/site.css", import.meta.url))).digest("hex").slice(0, 8);
 
 export interface View { zone: string }
 export type Full = Row & { run: Run };
@@ -29,13 +34,13 @@ export function page(v: View, o: Page, body: Html): string {
   const tab = (id: string, href: string, t: string) => html`<a href="${href}"${o.tab === id ? raw(' aria-current="page"') : ""}>${t}</a>`;
   return html`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${o.title}</title>
-<link rel="stylesheet" href="/site.css"><link rel="icon" href="/icon.svg"><script type="module" src="/js/client/main.js"></script></head>
+<link rel="stylesheet" href="/site.css?${look}"><link rel="icon" href="/icon.svg"><script type="module" src="/js/client/main.js"></script></head>
 <body data-zone="${v.zone}">${raw(filters)}<div class="page">
 <header class="paint">${raw(star)}<div class="wrap"><nav class="top" aria-label="Main"><a class="br s" href="/">FCON</a>${tab("runs", "/", "Runs")}${tab("how", "/how", "How it works")}</nav>${o.hero}</div></header>
 ${o.sample ? html`<p class="wrap samplenote">Sample. Every player and number here is made up.</p>` : ""}<main${o.main ?? ""}>${body}</main>
 <footer class="wrap foot">${o.api ? html`<a href="${o.api}">This page as data (JSON)</a><br>` : ""}FCON is made by players. It isn't connected to NCSOFT or Carbine Studios.</footer></div></body></html>`.text;
 }
-const plainHero = (h: string, p: Html | string = "", stat: Html | "" = "") => html`<section class="mast"><div><h1 class="s">${h}</h1>${p ? html`<p>${p}</p>` : ""}</div>${stat}</section>`;
+const plainHero = (h: string, p: Html | string = "", stat: Html | "" | undefined = "") => html`<section class="mast"><div><h1 class="s">${h}</h1>${p ? html`<p>${p}</p>` : ""}</div>${stat ?? ""}</section>`;
 export const message = (v: View, title: string, text: string) => page(v, { title: `${title} · FCON`, hero: plainHero(title) }, html`<div class="wrap sec"><p class="lead">${text}</p><p class="gap"><a class="act ln" href="/">Back to the runs</a></p></div>`);
 
 function runRow(s: Full, v: View): Html {
@@ -105,9 +110,9 @@ const secret = (whose: string) => html`<div class="wrap"><p class="note">Anyone 
 export interface Person { address: string; realm: string; runs: (Full & { slot: number })[]; seen: Seen[] }
 export function playerPage(v: View, p: Person): string {
   const s = stats(p.seen), newest = p.runs.find((r) => r.run.players[r.slot]?.name), me = newest?.run.players[newest.slot], name = me?.name ?? "Your page";
-  const hero = plainHero(name, me ? `${me.cls} on ${p.realm}.${me.guild ? ` ${me.guild}.` : ""}` : `On ${p.realm}.`), o = { title: `${name} · FCON`, api: `/api/v1/players/${p.address}`, sample: p.runs.some((r) => r.sample), hero };
+  const hero = plainHero(name, me ? `${me.cls} on ${p.realm}.${me.guild ? ` ${me.guild}.` : ""}` : `On ${p.realm}.`, me && html`<div class="moments"><span>${raw(figure(me, false, 3, 118))}</span>${s.moments.length ? html`<ul class="h wx">${s.moments.slice(0, 3).map((m) => html`<li>${m}</li>`)}</ul>` : ""}</div>`), o = { title: `${name} · FCON`, api: `/api/v1/players/${p.address}`, sample: p.runs.some((r) => r.sample), hero };
   if (!p.runs.length) return page(v, o, html`<div class="wrap sec"><p class="lead">No runs yet. After the next dungeon or expedition, it shows up here.</p></div>${secret("its")}`);
-  return page(v, o, html`<div class="wrap sec">${facts(s)}${me ? html`<div class="moments"><span>${raw(figure(me, false, 3, 120))}</span><ul class="h wx">${s.moments.map((m) => html`<li>${m}</li>`)}</ul></div>` : ""}</div>${records(s)}
+  return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}
 ${s.killers.length ? html`<div class="wrap sec">${tape("What gets you")}${killed(s.killers)}</div>` : ""}${runList(p.runs, v, "Runs")}${secret("its")}`);
 }
 

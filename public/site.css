@@ -62,7 +62,8 @@ summary{cursor:pointer}.exact{margin-top:22px}.exact summary{display:inline-bloc
 .going{opacity:.45}@media(prefers-reduced-motion:no-preference){.going,.tag .now{animation:going 2.4s ease-in-out infinite}.tag .now{--low:.6;--high:1}@keyframes going{50%{opacity:var(--low,.8)}}}
 .sheet .tag+.verd{top:auto;margin-top:18px}
 .facts,.recs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px 30px}.facts dt,.recs dt{color:var(--dim)}.facts dd{font-size:46px}.recs{grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:20px 30px}.recs dd.s{font-size:34px}
-.moments{display:grid;grid-template-columns:auto minmax(0,1fr);gap:26px;align-items:center;margin-top:26px}.moments ul{list-style:none;padding:0;font-size:32px;line-height:1.12;color:var(--pen)}.moments li{margin:6px 0}
+/* On the olive paint, the wax is the light kind, by day as well. */
+.moments{--a:#a9d8f7;--foe:#ff9d88;--map:var(--od);display:grid;grid-template-columns:auto auto;gap:18px;align-items:center;max-width:29rem;color:#ffd75a}.moments ul{list-style:none;padding:0;font-size:27px;line-height:1.08}.moments li+li{margin-top:7px}.mast:has(.moments){align-items:center}
 .crew{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 26px}.crew>div{display:grid;grid-template-columns:68px minmax(0,1fr);gap:12px;align-items:center;border-top:1px solid var(--rule);padding:6px 0}.crew small{display:block;color:var(--dim);font-size:15px}
 .nums .left2 th:nth-child(2),.nums .left2 td:nth-child(2){text-align:left}
 
@@ -77,9 +78,10 @@ summary{cursor:pointer}.exact{margin-top:22px}.exact summary{display:inline-bloc
 
 @container(min-width:861px){.verd.wx,.cv.wx{filter:url(#wax)}}
 @container(max-width:899px){.mapbox{aspect-ratio:728/850}}
+@container(max-width:860px){.moments{max-width:22rem;gap:12px}.moments ul{font-size:23px}}
 @container(max-width:860px){.att,.kls{grid-template-columns:minmax(0,1fr)}.boss{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr);gap:0 24px;align-items:center}.sheet{margin-left:14px;margin-right:14px}.op{grid-template-columns:minmax(0,1fr) auto}.op .st{grid-row:2;grid-column:1}.op .h{grid-column:2;grid-row:2;text-align:right}.star{width:260px;right:-40px;top:-30px}}
 @container(max-width:575px){.mapbox{aspect-ratio:390/960}.graphbox{min-height:210px}}
-@container(max-width:560px){.wrap{padding-left:16px;padding-right:16px}.top .br{flex:1 1 100%}.mast,.hero{grid-template-columns:minmax(0,1fr)}.stat{justify-self:start}.sheet{margin-left:8px;margin-right:8px}.verd{max-width:92%;font-size:27px}.flat .verd{padding:18px 14px 0}.boss{grid-template-columns:minmax(0,9rem) minmax(0,1fr);gap:0 14px}.boss p{font-size:26px}.tabs a{flex:1 1 46%;justify-content:start}
+@container(max-width:560px){.wrap{padding-left:16px;padding-right:16px}.top .br{flex:1 1 100%}.mast,.hero{grid-template-columns:minmax(0,1fr)}.moments{max-width:none;justify-self:start}.moments ul{font-size:25px}.stat{justify-self:start}.sheet{margin-left:8px;margin-right:8px}.verd{max-width:92%;font-size:27px}.flat .verd{padding:18px 14px 0}.boss{grid-template-columns:minmax(0,9rem) minmax(0,1fr);gap:0 14px}.boss p{font-size:26px}.tabs a{flex:1 1 46%;justify-content:start}
 .pl5{grid-template-columns:70px minmax(0,1fr);gap:0 12px;padding:8px 0}.pl5.hd{display:none}.pl5 .fig{grid-row:1/4}.graph .tape{margin-left:14px}.cv{padding:18px 16px 4px}.lane{padding:10px 16px 0}.op .h{grid-column:1/3;grid-row:3;text-align:left}.op .st{grid-column:1/3}.ct{grid-template-columns:minmax(0,1fr)}.kl{grid-template-columns:76px minmax(0,1fr)}
 .nums{font-size:14.5px}.nums th{font-size:13.5px}.nums th,.nums td{padding-left:7px}}
 @media(prefers-reduced-motion:no-preference){.first .ink{animation:ink .4s ease-out both}@keyframes ink{from{opacity:0}}

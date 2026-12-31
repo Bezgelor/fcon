@@ -1,5 +1,5 @@
 import { bare, BadStream, RunBuilder } from "../lib/build.ts";
-import { ago, anonymous, more } from "../lib/play.ts";
+import { ago, more } from "../lib/play.ts";
 import type { Run } from "../lib/types.ts";
 import { readBatch, wrong } from "./check.ts";
 import type { Row, Server, Store } from "./db.ts";
@@ -21,7 +21,7 @@ export class Live {
   private readonly turn = new Map<string, Promise<unknown>>();
   /** When we last had everything a server had to say. */
   private readonly current = new Map<string, number>();
-  private playing: { run: Run; kind: "replay" | "sample"; when: string; since: number } | undefined;
+  private playing: { run: Run; kind: "replay" | "sample"; key?: string; address?: string; when: string; since: number } | undefined;
   constructor(db: Store) { this.db = db; }
 
   /** One at a time for each run. */
@@ -101,11 +101,9 @@ export class Live {
       await this.inTurn(k, async () => this.cut(await this.load(row), k));
     }
   }
-  /** After an opt-out. What's in memory has to forget as well. */
-  forget(server: Server, who: string): Promise<void> { return this.everywhere(server, () => this.db.forget(server.id, who), (b) => b.forget(who)); }
-  /** A character has another name, or is gone (`now` is undefined). */
-  rename(server: Server, who: string, was: string, now?: string): Promise<void> { return this.everywhere(server, () => this.db.rename(server.id, who, was, now), (b) => b.rename(who, was, now)); }
-  async setPublic(server: Server, key: string, on: boolean): Promise<void> { await this.db.setPublic(server.id, key, on); }
+  /** A player goes by another name now. What's in memory has to follow. */
+  call(server: Server, who: string, name: string, alone: boolean): Promise<void> { return this.everywhere(server, () => this.db.call(server.id, who, name, alone), (b) => b.call(who, name, alone)); }
+  async setPublic(server: Server, key: string, on: boolean): Promise<void> { await this.db.setPublic(server.id, key, on); if (!on && this.playing?.key === `${server.id}/${key}`) this.playing = undefined; }
   private async everywhere(server: Server, kept: () => Promise<void>, open: (b: RunBuilder) => void): Promise<void> {
     // Every run of this server waits, so no batch slips in between the two.
     let go = () => {};
@@ -131,16 +129,16 @@ export class Live {
   /** The run on a page: finished ones from the database, live ones from memory. */
   async full<T extends Row>(row: T): Promise<T & { run: Run }> { return { ...row, run: row.run ?? (await this.load(row)).b.run() }; }
 
-  /** What the front page plays: a public run that's going on, or an older one with nobody's name in it. Everyone sees the same. */
+  /** What the front page plays: a public run that's going on, or an older one. Everyone sees the same. */
   async now(): Promise<Now> {
     const live = (await this.db.publicLive()).at(-1);
     if (live) { const s = await this.full(live); return { kind: "live", address: s.address, run: bare(s.run), at: s.run.length, speed: 1, when: "" }; }
     let p = this.playing;
     if (!p || Date.now() - p.since > (p.run.length / SPEED + REST) * 1000) {
       const old = await this.db.forReplay();
-      this.playing = p = old ? { run: anonymous(old), kind: "replay", when: ago(old.startedAt, Date.now()), since: Date.now() } : { run: bare(made()), kind: "sample", when: "", since: Date.now() };
+      this.playing = p = old ? { run: bare(old.run), kind: "replay", key: `${old.server_id}/${old.key}`, address: old.address, when: ago(old.run.startedAt, Date.now()), since: Date.now() } : { run: bare(made()), kind: "sample", when: "", since: Date.now() };
     }
-    return { kind: p.kind, run: p.run, at: Math.min(p.run.length, ((Date.now() - p.since) / 1000) * SPEED), speed: SPEED, when: p.when };
+    return { kind: p.kind, ...(p.address ? { address: p.address } : {}), run: p.run, at: Math.min(p.run.length, ((Date.now() - p.since) / 1000) * SPEED), speed: SPEED, when: p.when };
   }
 }
 /** A made-up run, for a site that has none of its own yet. */

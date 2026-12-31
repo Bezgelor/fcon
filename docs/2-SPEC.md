@@ -66,7 +66,7 @@ database, and pages read only from there. All the fight detail comes along.
 Bezgelor offers one feed and sends nothing by itself. FCON is one client among several.
 
 - The game server doesn't need to know who reads, or how far they are. A slow client can't hold it up.
-- Every client has to honor opt-outs itself. They're lines in the feed, in the right order.
+- A name that changes later is a line in the feed, and every client has to follow it.
 - The first version has one key and a few fixed limits. Keys for each client, more limits, and rules for clients are
   [the first ticket](https://github.com/Bezgelor/fcon/issues/1), as Jason asked. Nobody but FCON gets a key before that.
 
@@ -92,7 +92,7 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
     run, never one hit. It has its own few connections.
   - Clients read that database and nothing else. It keeps the last days.
   - Events are lost only when the box is full, and always marked with a `gap`.
-  - An opt-out also covers what's still in the letterbox.
+  - A new name also goes into what's still in the letterbox.
 
 **One protocol for every server project** (Jason, December 30)
 - [The protocol](../protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its feed in Elixir, and another project may use Rust or C#.
@@ -113,22 +113,22 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
 **Who may watch, and what the front page plays** (Jason, December 30)
 - **A run is private:** the group sees it, and anyone they give the link to. It can be made public.
 - **Names:** everyone who can open a run sees the character and guild names in it, also when it's public. Jason: "we'll adjust
-  as we need to." A player who said no to FCON appears by class only.
+  as we need to." The names are the ones the server sends.
 - **While a public run is going on,** the front page shows it live.
-- **When there's none, it plays an older run,** picked at random. Character and guild names are replaced, and the date is only
-  relative: "5 days ago" or "a week ago".
-- Proposals to make that safe:
-  - The replacing happens on the server. The browser never gets the names, the player ids, the exact time, or the run's address.
-  - It's labeled as a replay, so nobody takes it for a live run.
-  - Only finished runs at least three days old are picked. A player who opted out of FCON keeps the whole run out of it.
-  - Everyone sees the same replay at the same moment, like a channel. A new site with no older runs plays a made-up one that says so.
-  - The group's leader makes a run public, in the game or in the portal. Anyone in the group can turn that off again.
+- **When there's none, it plays an older public run,** picked at random, with only a relative date: "5 days ago" or "a week ago". It's labeled as a
+  replay, and everyone sees the same one at the same moment, like a channel. A site with no older public runs plays a made-up one that says so.
+- The group's leader makes a run public in the portal. Anyone in the group can turn that off again.
 
-**Everyone is in, and anyone can opt out at any time** (Jason, December 30)
-- Players hear about it before the first run is sent, and Bezgelor's privacy page says what goes to FCON: fights, class,
-  level, character and guild names, and an id for the account. It also says that a run can be made public.
-- The setting belongs in the player's Bezgelor account, because it has to work before anything is sent.
-- After a no, new runs carry only the player's class and role. FCON also takes their name and id out of older runs.
+**Being anonymous is the game server's job** (Jason, December 30: "Anonymization/optout is the job of the emitter and not FCON. FCON just reads and
+reports.")
+- **To FCON, a player is an id and a name, and both are opaque.** It shows what comes and can't tell who is anonymous.
+- **It's a choice for each character,** made in the portal, at any time and before the first run. Everyone starts with their own name.
+- **The id never changes, only the name does.** So one line in the feed covers a renamed character and an anonymous one, and FCON puts the new name
+  into every run it has.
+- An anonymous character always has the same made-up name and no guild. Its page stays. Someone who learns whose it is will know it in other runs, too.
+- **Copies for the front page also come from the game server.** Bezgelor offers some older runs once more as public runs, with other names, ids that
+  are used once, and no time of day.
+- Players hear about it before the first run is recorded, and Bezgelor's privacy page says what goes to FCON.
 
 **Open questions**
 | Question | Proposal |
@@ -174,10 +174,10 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
 | Part | Where | Size | Note |
 |---|---|---|---|
 | Reader and live pages | FCON | Built | Reads the feed, keeps the run, and draws it as it grows |
-| Front page replay | FCON | Built | Names are replaced on the server |
+| Front page replay | FCON | Built | Plays older public runs as they are |
 | Notes and feed | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
 | Player and guild pages, and the API | FCON | Built | The same data as the pages |
-| Addresses, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is recorded |
+| Addresses, anonymous characters, and making runs public | Bezgelor portal | Small | The switch and the privacy page come before the first run is recorded |
 | Maps | FCON | Small each | One drawing for each dungeon, plus its bosses |
 
 To run it: one small web service, one database, and backups.
@@ -188,7 +188,7 @@ To run it: one small web service, one database, and backups.
 2. The notes and the feed in Bezgelor, once the performance work has read the design.
 3. A test on a private world, with scripted players: is everything there, how much data is it, and what does it cost the server?
    A crowd test follows. **If the cost is too high, we record less detail or stop here.**
-4. The opt-out setting, the privacy page, and word to the players.
+4. The switch for each character, the privacy page, and word to the players.
 5. A small group of testers, then everyone.
 
 ## Later

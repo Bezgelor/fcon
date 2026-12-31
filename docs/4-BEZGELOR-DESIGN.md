@@ -8,7 +8,7 @@ Read against Bezgelor `main` at `3211739aee`. The protocol is in [`protocol`](..
 
 - **The zone only takes notes.** Where health really changes, it adds one small tuple to a list in its own process. Once a tick it
   sends the list to another process and forgets it. It never waits, never asks, and never learns whether FCON is there.
-- **Everything else happens outside the zone:** names, opt-outs, JSON, the database, and whoever reads.
+- **Everything else happens outside the zone:** names, JSON, the database, and whoever reads.
 - **Dungeons, expeditions, and world bosses** (Jason, December 30: "They're in, please. We can always tune and adjust.").
 - **Off means off.** Without a key in the settings no process starts. In the open world a zone takes notes only about a fight with a
   world boss. World bosses have a switch of their own, so they can be turned off without touching the rest.
@@ -105,7 +105,7 @@ New app `bezgelor_runs`, built like `bezgelor_events`: one `Run` process for eac
 One slow name lookup or one big batch then holds up only its own run, and a broken fight can't use up the others' room.
 
 1. **Opens a run at the first hit between a player and a creature**, not at the door. Walking in and out makes no run.
-2. **Looks people up** once for each player: name, guild, role, opt-out. It uses the main database with a normal, short read. If that
+2. **Looks people up** once for each player: name and guild. It uses the main database with a normal, short read. If that
    read fails, the player is sent without a name.
 3. **Works out boss fights** from notes: a fight starts when a boss first trades hits with a player. The
    instance's own data says who its bosses are (`Place.bosses/1`, which loot uses too). It's `won` when all its bosses are dead,
@@ -134,9 +134,10 @@ One row is one second of one run. Ten runs at once are ten rows a second.
 - **One writer.** Only the outbox process inserts, one statement after the other, so a reader can never see a higher number before a lower one.
 - **The numbers start with the clock,** in milliseconds. If the database is lost or made anew, they still go up.
 - **Batches stay for 3 days, up to a size limit,** and the oldest go first. A client that's away for longer misses runs, and it can tell from the batch numbers.
-  `forget` and `renamed` lines stay for good.
-- **An opt-out** is stored in the main database first, so it can't be lost. The outbox then takes the player out of the lines it keeps, adds the `forget` line, and
-  holds a list of those ids. Every later batch is checked against it, because a run may not know yet.
+  The latest line about each player's name stays for good.
+- **A new name** is stored in the main database first, so it can't be lost. The outbox then adds the `player` line, takes older ones about the same player out, and
+  puts the latest name into every line on its way out, because a run may not know it yet.
+- **Copies:** four times a day, one run from a day or two ago goes in once more as a public run, with other names, ids that are used once, and no time of day.
 
 When the database doesn't answer, the outbox keeps a small backlog, then tells the runs to wait. They keep at most 30 batches each and then drop events and say `gap`.
 
@@ -152,23 +153,23 @@ and the live web server needs one more route to it. That route is a step of the 
   address, and 32 connections in all.
 - Keys for each client, and rules for them, come before anybody but FCON gets a key ([ticket 1](https://github.com/Bezgelor/fcon/issues/1)).
 
-## 5. Players: names, addresses, and saying no
+## 5. Characters: names, addresses, and being anonymous
 
 In the **main** database, because these have to survive and belong in its backup:
 
 | Table | Fields |
 |---|---|
-| `fcon_people` | `account_id`, `who` (random UUID), `opted_out_at`, `forget` (ids that aren't in the feed's `forget` lines yet), `page`, `api` |
-| `fcon_characters` | `character_id`, `account_id`, `name` as it was last sent |
+| `fcon_characters` | `character_id`, `account_id`, `who` (random UUID, never changes), `name` as it's shown, `told_name` (what the feed last said), `anonymous`, `anonymous_name` (made once), `page`, `api` |
 | `fcon_guilds` | `guild_id`, `who`, `page`, `api` |
 | `fcon_runs` | `id`, `world_id`, `place`, `difficulty`, `started_at`, `leader_account_id`, `account_ids`, `page`, `api`, `public` |
 
 None of them has a foreign key, so creating them takes no lock on accounts, characters, or guilds.
 
-- **Saying no** (portal, Settings): from that moment the player is sent with class and level only. The feed says `forget`, and every client clears its older runs.
-- **Account closed:** the same steps. A look every few minutes finds those, and also characters that were renamed or deleted since they were last sent. That way no other part of
-  Bezgelor has to remember to say so.
-- **Portal, "My runs":** the player's page, their guild's page, and their last runs with links. The leader of the group can make a run public. Anyone
+- **Anonymous** (portal, "My runs"): a switch for each character. From that moment it goes by "Anonymous 482137", always the same number, and has no guild. The
+  feed says so in one line, the same as for a renamed character, and every client puts the name into its older runs. The switch works both ways.
+- **Characters that were deleted, and those of closed accounts,** become anonymous. A look every few minutes finds them, and also renamed ones. That way no
+  other part of Bezgelor has to remember to say so.
+- **Portal, "My runs":** each character's page, their guilds' pages, and their last runs with links. The leader of the group can make a run public. Anyone
   in the group can take that back.
 - **Before the first run is recorded:** a section in the privacy policy, a news item, and one line in game at the first dungeon
   after the change. A setting `FCON_START` holds back recording until a date we've announced.

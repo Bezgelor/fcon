@@ -15,7 +15,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest();
 /** 128 random bits. An address is the only lock on its page. */
 const newAddress = () => randomBytes(16).toString("base64url");
 export const newKey = () => "fcon_" + randomBytes(24).toString("base64url");
-export const KEEP_DAYS = 90, REPLAY_DAYS = 3, KEEP_SAMPLES = 16;
+export const KEEP_DAYS = 90, KEEP_SAMPLES = 16;
 const ROW = "SELECT r.id, r.server_id, r.key, r.address, r.public, r.state, r.next, s.realm, s.project, s.sample, r.run FROM runs r JOIN servers s ON s.id = r.server_id";
 
 export class Store {
@@ -103,32 +103,22 @@ export class Store {
   async guild(server: string, who: string, name?: string, c: pg.Pool | pg.PoolClient = this.pool): Promise<{ id: string; address: string }> {
     return (await c.query("INSERT INTO guilds (server_id, who, name, address) VALUES ($1, $2, $3, $4) ON CONFLICT (server_id, who) DO UPDATE SET name = coalesce(excluded.name, guilds.name) RETURNING id, address", [server, who, name ?? null, newAddress()])).rows[0];
   }
-  /** A player said no. Their page goes, and their name and id leave every run and every kept batch. */
-  async forget(server: string, who: string): Promise<void> {
+  /** A player goes by another name now: in every run, and in every batch we still have. `alone`: without the guild, too. Their page and address stay. */
+  async call(server: string, who: string, name: string, alone: boolean): Promise<void> {
+    const change = (p: { name?: string; guild?: string }) => { p.name = name; if (alone) delete p.guild; };
     await this.all(async (c) => {
-      const id = await this.rewrite(c, server, who, (p) => { delete p.name; delete p.guild; }, (e) => { delete e.who; delete e.name; delete e.guild; });
-      if (id) await c.query("DELETE FROM people WHERE id = $1", [id]);
-    });
-  }
-  /** One of a player's characters has another name, or is gone. Their page and the run stay. */
-  async rename(server: string, who: string, was: string, now?: string): Promise<void> {
-    const change = (p: { name?: string; guild?: string }) => { if (p.name !== was) return; if (now) p.name = now; else { delete p.name; delete p.guild; } };
-    await this.all((c) => this.rewrite(c, server, who, change, change));
-  }
-  /** Changes what's said about a player in every run and every kept batch. Returns the player's id. */
-  private async rewrite(c: pg.PoolClient, server: string, who: string, inRun: (p: Run["players"][number]) => void, inEvent: (e: any) => void): Promise<string | undefined> {
-    const p = (await c.query("SELECT id FROM people WHERE server_id = $1 AND who = $2 FOR UPDATE", [server, who])).rows[0];
-    if (!p) return;
-    for (const { run_id, slots, run } of (await c.query("SELECT p.run_id, array_agg(p.slot) AS slots, (SELECT run FROM runs WHERE id = p.run_id) AS run FROM run_people p WHERE p.person_id = $1 GROUP BY p.run_id", [p.id])).rows) {
-      if (run) { for (const s of slots) inRun(run.players[s]); await c.query("UPDATE runs SET run = $2 WHERE id = $1", [run_id, JSON.stringify(run)]); }
-      for (const b of (await c.query("SELECT n, body FROM batches WHERE run_id = $1 ORDER BY n", [run_id])).rows) {
-        const text = gunzipSync(b.body).toString();
-        if (!text.includes(who)) continue;
-        const clean = text.split("\n").map((l) => { if (!l.includes(who)) return l; const e = JSON.parse(l); if (e.e === "player" && e.who === who) inEvent(e); return JSON.stringify(e); }).join("\n");
-        await c.query("UPDATE batches SET body = $3 WHERE run_id = $1 AND n = $2", [run_id, b.n, gzipSync(clean)]);
+      const p = (await c.query("SELECT id FROM people WHERE server_id = $1 AND who = $2 FOR UPDATE", [server, who])).rows[0];
+      if (!p) return;
+      for (const { run_id, slots, run } of (await c.query("SELECT p.run_id, array_agg(p.slot) AS slots, (SELECT run FROM runs WHERE id = p.run_id) AS run FROM run_people p WHERE p.person_id = $1 GROUP BY p.run_id", [p.id])).rows) {
+        if (run) { for (const s of slots) change(run.players[s]); await c.query("UPDATE runs SET run = $2 WHERE id = $1", [run_id, JSON.stringify(run)]); }
+        for (const b of (await c.query("SELECT n, body FROM batches WHERE run_id = $1 ORDER BY n", [run_id])).rows) {
+          const text = gunzipSync(b.body).toString();
+          if (!text.includes(who)) continue;
+          const now = text.split("\n").map((l) => { if (!l.includes(who)) return l; const e = JSON.parse(l); if (e.e === "player" && e.who === who) change(e); return JSON.stringify(e); }).join("\n");
+          await c.query("UPDATE batches SET body = $3 WHERE run_id = $1 AND n = $2", [run_id, b.n, gzipSync(now)]);
+        }
       }
-    }
-    return p.id;
+    });
   }
   async setPublic(server: string, key: string, on: boolean): Promise<boolean> { return !!(await this.pool.query("UPDATE runs SET public = $3 WHERE server_id = $1 AND key = $2", [server, key, on])).rowCount; }
 
@@ -148,9 +138,9 @@ export class Store {
   async alike(s: Row & { run: Run }): Promise<(Row & { run: Run })[]> {
     return (await this.pool.query(`${ROW} WHERE r.public AND r.state <> 'live' AND r.server_id = $1 AND r.place = $2 AND r.players = $3 AND r.version = $4 AND r.difficulty = $5 AND r.id <> $6 ORDER BY r.started_at DESC LIMIT 12`, [s.server_id, s.run.place, s.run.players.length, s.run.version, s.run.difficulty, s.id])).rows;
   }
-  /** Any finished run that's a few days old, unless somebody in it said no. */
-  async forReplay(): Promise<Run | undefined> {
-    return (await this.pool.query("SELECT run FROM runs r WHERE NOT (SELECT sample FROM servers WHERE id = r.server_id) AND state = 'over' AND started_at < now() - make_interval(days => $1) AND (run->>'finished')::boolean AND jsonb_array_length(run->'attempts') > 0 AND (SELECT count(*) FROM run_people p WHERE p.run_id = r.id) = players ORDER BY random() LIMIT 1", [REPLAY_DAYS])).rows[0]?.run;
+  /** Any public run that's over, for the front page. */
+  async forReplay(): Promise<(Row & { run: Run }) | undefined> {
+    return (await this.pool.query(`${ROW} WHERE r.public AND r.state = 'over' AND NOT s.sample AND r.started_at < now() - interval '1 day' AND jsonb_array_length(r.run->'attempts') > 0 ORDER BY random() LIMIT 1`)).rows[0];
   }
   async tidy(): Promise<void> {
     // Of the made-up runs, only the newest stay.

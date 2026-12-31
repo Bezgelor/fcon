@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { bare, BadStream, MOST_PLAYERS, RunBuilder, type Event } from "../src/lib/build.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
-import { ago, anonymous, grow, more, runAt } from "../src/lib/play.ts";
+import { ago, grow, more, runAt } from "../src/lib/play.ts";
 import { roster, stats } from "../src/lib/stats.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
@@ -92,20 +92,17 @@ test("every moment of every run can be drawn at every width", () => {
   }
 });
 
-test("a replay never knows more than its moment, and nobody can be recognized in it", () => {
+test("a replay never knows more than its moment", () => {
   const full = made(0), half = runAt(full, 500);
   assert.equal(half.attempts.length, 2); assert.equal(half.attempts[1].going, true); assert.equal(half.attempts[1].won, false); assert.ok(half.attempts[1].left! > 0); assert.ok(half.deaths.every((d) => d.t <= 500)); assert.equal(runAt(full, 9999), full);
-  const a = anonymous(full), text = JSON.stringify(a);
-  for (const p of full.players) assert.ok(!text.includes(p.name!)); assert.doesNotMatch(text, /Paper Tigers|sample-/); assert.equal(a.startedAt, 0);
-  assert.equal(new Set(a.players.map((p) => p.name)).size, 5); assert.ok(a.attempts.every((x) => !x.detail));
-  // The players change places, and their numbers go with them.
-  for (const [i, p] of a.players.entries()) { const j = full.players.findIndex((q) => q.cls === p.cls); assert.equal(a.attempts[0].damage[i], full.attempts[0].damage[j]); assert.equal(a.deaths.filter((d) => d.player === i).length, full.deaths.filter((d) => d.player === j).length); }
   assert.deepEqual([0.5, 1, 5, 7, 20, 40, 400].map((d) => ago(NOW - d * 86_400_000, NOW)), ["today", "a day ago", "5 days ago", "a week ago", "2 weeks ago", "a month ago", "a year ago"]);
 });
 
-test("a player who says no is only a class", () => {
-  const b = build(stream(MADE[0], NOW)); b.forget("sample-huck-ironside");
-  const r = b.run(); assert.deepEqual(r.players[0], { cls: "Warrior", role: "Tank" }); assert.doesNotMatch(JSON.stringify([r, b.whos()]), /Huck|huck/); assert.match(JSON.stringify(r), /Marla/);
+test("a player with another name", () => {
+  const b = build(stream(MADE[0], NOW)), guild = b.run().players[0].guild; b.call("sample-huck-ironside", "Huck Hawk");
+  assert.deepEqual(b.run().players[0], { cls: "Warrior", role: "Tank", name: "Huck Hawk", guild }); assert.doesNotMatch(JSON.stringify(b.run()), /Ironside/);
+  b.call("sample-huck-ironside", "Anonymous 482137", true); b.call("somebody-else", "X", true);
+  const r = b.run(); assert.deepEqual(r.players[0], { cls: "Warrior", role: "Tank", name: "Anonymous 482137" }); assert.equal(b.whos()[0].who, "sample-huck-ironside"); assert.equal(b.whos()[0].guild, undefined); assert.equal(r.players[1].name, "Marla Finch");
 });
 
 test("player and guild numbers", () => {

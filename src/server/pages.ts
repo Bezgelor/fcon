@@ -55,8 +55,8 @@ function sheet(r: Run, o: { link?: boolean; selected?: number; graph: boolean; t
 }
 
 export function home(v: View, now: Now, runs: Full[], sampleLive: boolean): string {
-  const tag = now.kind === "live" ? html`<p class="tag">${liveTag} ${now.run.place}</p>` : html`<p class="tag"><b>${now.kind === "replay" ? "Replay" : "Sample"}</b> ${now.run.place}${now.kind === "replay" ? `, ${now.when}, with other names` : ", a made-up run"}</p>`, view = sheet(now.run, { graph: false, tag });
-  return page(v, { title: "FCON", tab: "runs", api: "/api/v1/runs", sample: sampleLive || runs.some((s) => s.sample), main: html` data-now="${now.kind}" data-at="${now.at.toFixed(1)}" data-speed="${now.speed}"${now.address ? html` data-live="/api/v1/runs/${now.address}/live"` : ""}`,
+  const tag = now.kind === "live" ? html`<p class="tag">${liveTag} ${now.run.place}</p>` : html`<p class="tag"><b>${now.kind === "replay" ? "Replay" : "Sample"}</b> ${now.run.place}${now.kind === "replay" ? `, ${now.when}` : ", a made-up run"}</p>`, view = sheet(now.run, { graph: false, tag });
+  return page(v, { title: "FCON", tab: "runs", api: "/api/v1/runs", sample: sampleLive || runs.some((s) => s.sample), main: html` data-now="${now.kind}" data-at="${now.at.toFixed(1)}" data-speed="${now.speed}"${now.kind === "live" ? html` data-live="/api/v1/runs/${now.address}/live"` : ""}`,
     hero: html`<section class="hero"><h1 class="s">Do or die. Then see what happened.</h1><div><p>FCON draws every dungeon, expedition, and world boss fight on one map, while it's being played: each attempt, each death, and what caused it.</p><a class="act" href="/how">How it works</a></div></section>` },
     html`${now.address ? html`<a class="cover" href="/r/${now.address}" aria-label="Watch this run of ${now.run.place}">${view}</a>` : view}${data("run", now.run)}
 <div class="wrap sec">${tape("Public runs")}
@@ -135,8 +135,8 @@ ${s.killers.length ? html`<div class="wrap sec">${tape("What gets everyone")}${k
 export const howPage = (v: View, keepDays: number) => page(v, { title: "How it works · FCON", tab: "how", hero: plainHero("How it works", "No game server is sending its runs here yet. This is how it works when one does.") }, html`<div class="wrap sec how">
 ${tape("There's nothing to install")}<p>A WildStar server that works with FCON sends its dungeon and expedition runs here while they're being played. The page of a run fills in as it happens, so others can watch.</p>
 ${tape("Who can see a run")}<p>There are no accounts here. Every run, player, and guild has a page with an address nobody can guess, and whoever has the address can open it. Your server's own site gives you the address of your page.</p><p>The group can pass on its run's address, or make the run public. Then it's on the front page too.</p>
-${tape("Names")}<p>Everyone who can open a run sees the character and guild names in it. If you don't want that, say no on your server's site, whenever you like. Then your name is taken out of every run here, your page goes away, and only your class stays.</p>
-<p>When nobody is playing in public, the front page may play an older run again. The names are replaced, the players are mixed up, and there's no date.</p>
+${tape("Names")}<p>Everyone who can open a run sees the character and guild names in it. They're the names your server sends, and FCON shows them as they come. If you don't want to be seen by yours, ask your server's site: once it sends another name for you, every run here has that one, the older ones too.</p>
+<p>When nobody is playing in public, the front page plays an older public run again.</p>
 ${tape("What's kept")}<p><b>Sent here:</b> fights, damage, healing, health, deaths, the place, and character and guild names. <b>Never sent:</b> chat, account names, and email addresses.</p><p>We delete the recording behind a run after ${keepDays} days. The results on its page stay.</p>
 ${tape("Comparing")}<p>There are no rankings. Two runs can only stand side by side when the place, the difficulty, the group size, the server, and its version are the same.</p>
 ${tape("For other sites and servers")}<p>Every page has the same content as JSON, linked at its bottom. If you run a WildStar server, any language will do for sending runs here: <a href="/protocol/README.md">read the protocol</a>.</p><p class="note"></p></div>`);

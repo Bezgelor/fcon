@@ -21,7 +21,7 @@ export class Feed {
   private readers = 0;
   constructor(o: { realm: string; key: string; most?: number }) { this.realm = o.realm; this.key = o.key; this.most = o.most ?? 50_000; }
 
-  add(x: { run: string; n: number; events: Event[] } | { run: string; public: boolean } | { forget: string } | { renamed: string; was: string; now?: string }): number {
+  add(x: { run: string; n: number; events: Event[] } | { run: string; public: boolean } | { player: string; name: string; guild?: null }): number {
     this.lines.push({ seq: ++this.seq, text: JSON.stringify({ seq: this.seq, ...x }) });
     if (this.lines.length > this.most) this.lines.splice(0, this.lines.length - this.most);
     for (const go of this.waiting) go();

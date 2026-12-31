@@ -53,8 +53,7 @@ The answer is `200` with `application/x-ndjson`: one JSON object on each line, i
 |---|---|
 | `{"seq", "run", "n", "events"}` | Batch `n` of a run. A run's batches are numbered from 0, without gaps |
 | `{"seq", "run", "public"}` | `true`: the group made this run public. `false`: it's private again. Runs start private |
-| `{"seq", "forget"}` | A player said no. `forget` is their `who`. See [Players and their data](#players-and-their-data) |
-| `{"seq", "renamed", "was", "now"}` | A character of the player `renamed` (a `who`) has another name. Without `now`, the character is gone |
+| `{"seq", "player", "name", "guild"}` | The player with the `who` in `player` goes by `name` from now on, in older runs too. `guild` is only there as `null`: then they have no guild anymore, in older runs too. See [Players and their data](#players-and-their-data) |
 
 A client leaves out lines it doesn't understand.
 
@@ -65,14 +64,18 @@ A client leaves out lines it doesn't understand.
   The easy way is one writer.
 - Batch 0 starts with the `run` event and has at least one `player`. A batch is at most 1 MB before packing.
 - While a run is quiet, add a batch with a `beat` event every 15 seconds.
-- Keep batches for at least a day. A client that's away longer misses runs. **Keep `forget` and `renamed` lines for good:** they're few and small, and a
-  client that was away for a month still needs them.
+- Keep batches for at least a day. A client that's away longer misses runs. **Keep each player's latest `player` line for good:**
+  they're few and small, and a client that was away for a month still needs them.
+- **Every line is right as it stands.** Also put a player's latest name into the older batches you still offer, and take older `player` lines out of the
+  list. Then nobody who starts reading today finds a name that's no longer meant to be seen.
 - Limit how many clients read at once, and how much one answer holds.
 
 ### Rules for clients
 
 - **Keep the number together with the data,** or after it. Reading a line twice must change nothing: skip a batch whose run and number you have.
-- **`forget` and `renamed` are orders.** A client must carry them out in everything it keeps, copies included.
+- **A `player` line is an order.** A client must put the new name into everything it keeps, copies included.
+- **Show names as they come.** `who` and `name` mean nothing more than they say. A client can't tell why a name changed or whether it's a real one, and
+  must not guess.
 - If a batch is missing, the run ends for you where it was. The next lines are still good.
 - A run that's quiet for 5 minutes is over, but only if you've caught up. While the server can't be reached, its runs may be going on.
 - Keep the key secret. It opens every run, also the private ones.
@@ -156,15 +159,18 @@ Introduce a player, guild, unit, or ability before you use it.
 ## Players and their data
 
 - **Never send** chat, account names, email addresses, IP addresses, or positions.
-- `who` is optional: an id for the player's account that means nothing outside your project, and that stays the same from run to run.
-  It collects a player's runs on one page. Never use an account number.
-- `name` and `guild` are optional. Send them only if your players know about it and can say no. Everyone who can open a run sees them.
-- If a player has said no to FCON, still send the player, with class and role but without `who`, `name`, and `guild`.
+- `who` is an id for the character that means nothing outside your project and never changes. It collects a character's runs on one page. Never use an account or
+  character number. If you give two characters of one player different ids, nobody can tell that they belong together.
+- `name` and `guild` are what everybody who can open a run sees.
+- **Anonymity is the server's job, and only the server's.** If a player doesn't want to be recognized, send another name, like `Anonymous 482137`, and no
+  `guild`. Use the same name every time for the same character. To clients it's a player like any other.
+- When a name changes, because a character was renamed or because its player wants to be anonymous or be seen again, add one line:
+  `{"seq": …, "player": "<their who>", "name": "<the new name>"}`. Add `"guild": null` if the guild goes as well. The `who` stays the same.
+- `who`, `name`, and `guild` are optional. Without them, a page shows only the class. Without a `who`, a client can't find a player again, so don't send
+  `name` or `guild` without it.
 - A guild has a `who` as well, by the same rules: it means nothing outside your project, and it stays the same when the guild's name changes.
-- When a player says no later, add a line `{"seq": …, "forget": "<their who>"}`. Every client then takes their `who`, `name`, and `guild` out of every run of
-  yours it has. From then on, that `who` must not be in any line, so take it out of the batches you still keep, too. If they change their mind, they get
-  a new `who`. Without a `who`, a client can't find a player again, so don't send `name` or `guild` without it.
-- When a character is renamed or deleted, add a `renamed` line. The player's other characters stay as they are.
+- **To show runs in public without asking anybody,** offer a copy: a run of its own with a new run id, made-up names, a new `who` for each player and guild that you
+  use only once, and the day in `started` without the time. Then add its line `"public": true`. FCON's front page plays older public runs when nobody is playing.
 - Tell your players what you send. They should find it before their first run is in the feed.
 
 ## FCON's addresses, for your own site

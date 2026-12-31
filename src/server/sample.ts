@@ -64,7 +64,7 @@ export function stream(m: Made, started: number): Event[] {
 }
 
 const FIVE: Member[] = [["warrior", "tank", 0.15, 0.06, "Huck Ironside"], ["medic", "healer", 0.06, 0.79, "Marla Finch"], ["spellslinger", "damage", 0.3, 0.02, "Dex Calloway"], ["stalker", "damage", 0.27, 0.02, "Vesna Quill"], ["esper", "damage", 0.22, 0.11, "Otto Brandt"]];
-/** Two of the five said no, so only their class shows. */
+/** A server may leave names out. Then only the class shows. */
 const SHY = FIVE.map((m, i): Member => (i === 1 || i === 4 ? [m[0], m[1], m[2], m[3]] : m));
 const BW = "Blade-Wind the Invoker", AE = "Aethros", ST = "Stormtalon", TC = "Thunder Cross", EP = "Electrostatic Pulse", SW = "Static Wave", LS = "Lightning Strike";
 const HP: Record<string, number> = { [BW]: 310_000, [AE]: 392_000, [ST]: 468_000 };

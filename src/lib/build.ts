@@ -164,11 +164,8 @@ export class RunBuilder {
   /** Who's who for the server that sent this. Never part of a page. */
   whos(): { slot: number; who?: string; guild?: string }[] { return this.people.map((p, slot) => ({ slot, who: p.who, guild: p.guild })); }
   guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
-  /** A player said no: only class and role stay. */
-  forget(who: string): void { this.people.forEach((p, i) => { if (p.who === who) { p.who = p.guild = undefined; const q = this.r!.players[i]; delete q.name; delete q.guild; } }); }
-
-  /** A character has another name now, or is gone. */
-  rename(who: string, was: string, now?: string): void { this.people.forEach((p, i) => { const q = this.r!.players[i]; if (p.who !== who || q.name !== was) return; if (now) q.name = now; else { delete q.name; delete q.guild; } }); }
+  /** A player goes by another name now. `alone`: without the guild, too. */
+  call(who: string, name: string, alone = false): void { this.people.forEach((p, i) => { if (p.who !== who) return; const q = this.r!.players[i]; q.name = name; if (alone) { p.guild = undefined; delete q.guild; } }); }
 
   private drop(a: Attempt): void {
     const r = this.r!, i = r.attempts.indexOf(a);

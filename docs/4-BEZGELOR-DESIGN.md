@@ -80,9 +80,10 @@ notes in the mailbox of a process that was killed would count forever, and after
 **Two brakes in the zone:**
 
 - At most 2,000 notes in one tick. After that it only counts, so a broken script can't make the list grow without end.
-- **A zone that's late stops taking notes first.** When a tick starts later than a limit (the zone already measures this), it takes none until it's on time
-  again, and the run gets a `gap`. A crowded fight then loses detail on the page instead of time in the game. The limit
-  stays open until it's measured.
+- **An emergency brake.** When a tick starts 1,000 ms late or more, twice in a row, the zone stops noting hits, heals, and misses, and the run gets a `gap`. It
+  starts again after 20 ticks in a row under 250 ms. Deaths, players in and out, units, and health go on, or a braked fight would have no result. It isn't there to save time: the
+  notes don't make a crowded fight slow, and those are the fights people most want to see. `run_creature_tick` gets the lateness handed over from
+  `handle_info({:creature_tick, n, due_us})`. It's `nil` in a zone's first 12 ticks.
 
 ### What it costs in the zone
 
@@ -195,7 +196,8 @@ An administrator can switch note-taking off while the server runs, for everythin
 3. **Off is off:** the same fight with and without FCON sends the same packets to the players.
 4. **The run's process:** gaps, crashes, killed in the middle of a fight, restarts, a slow database, and a run nobody finishes. Every batch passes `schema.json`.
 5. **Sender:** against a real FCON on the same machine, with FCON stopped and started mid-run.
-6. **World boss:** the simulator's raid group against a world boss, with other players fighting something else close by. Their hits don't show up in the run. A healer
+6. **World boss:** the simulator's raid group against a world boss, Kraggar for one: his script brings
+   clouds that hit many people, and those hits have to be in the run. Other players fight something else close by. Their hits don't show up in the run. A healer
    who never hits the boss does. Two bosses at once make two runs.
 7. **Cost:** the encounter simulator, then a crowd on a test machine, in instances and at a world boss, once off, once on, once with FCON unreachable, and once with the
    outbox stopped. Compared: tick time, message queues, memory, and character saves.
@@ -209,6 +211,5 @@ Raids, adventures, player against player, the open world apart from its bosses, 
 
 ## Still open
 
-1. From how many milliseconds of lateness the zone stops taking notes.
-2. The limits: waiting notes for each run, and bytes in the outbox.
-3. The day of the crowd test.
+1. The limits: waiting notes for each run, and bytes in the outbox.
+2. The day of the crowd test.

@@ -4,6 +4,8 @@ export interface Run {
   project: string;
   version: string;
   difficulty: string;
+  /** A world boss: whoever was there, not one group. */
+  crowd?: true;
   place: string;
   /** When the run started, in milliseconds since 1970. */
   startedAt: number;

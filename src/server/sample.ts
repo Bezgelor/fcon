@@ -4,7 +4,7 @@ import { rng } from "../lib/pencil.ts";
 /** Made-up runs, written in the protocol, so they pass through the same receiver as a real server's. */
 interface Fight { boss: string; hp: number; at: number; for: number; left: number; dead: [after: number, slot: number, ability: string][] }
 type Member = [cls: string, role: string, damage: number, healing: number, name?: string];
-export interface Made { seed: number; place: string; world: number; daysAgo: number; length: number; group: Member[]; guild?: boolean; fights: Fight[]; falls?: [at: number, slot: number][]; finished?: boolean; public?: boolean; version?: string }
+export interface Made { seed: number; place: string; world: number; daysAgo: number; length: number; group: Member[]; guild?: boolean; fights: Fight[]; falls?: [at: number, slot: number][]; finished?: boolean; public?: boolean; version?: string; crowd?: boolean }
 
 const DOES: Record<string, [name: string, share: number][]> = {
   warrior: [["Rampage", 5], ["Relentless Strikes", 4], ["Breaching Strikes", 2], ["Power Strike", 2]], medic: [["Discharge", 5], ["Gamma Rays", 3], ["Quantum Cascade", 2]],
@@ -19,7 +19,7 @@ export function stream(m: Made, started: number): Event[] {
   const say = (t: number, e: string, rest: object = {}) => later.push({ t: Math.round(t * 1000), e, ...rest }), p = (s: number) => `p${s + 1}`;
   const ab = (name: string) => { if (!abilities.has(name)) { abilities.set(name, 1000 + abilities.size); first.push({ t: 0, e: "ability", id: 1000 + abilities.size - 1, name }); } return abilities.get(name)!; };
   const pick = (l: [string, number][]) => { let n = r() * l.reduce((a, x) => a + x[1], 0); return (l.find((x) => (n -= x[1]) < 0) ?? l[0])[0]; };
-  first.push({ t: 0, e: "run", place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "health"] });
+  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "health"] });
   if (m.guild) first.push({ t: 0, e: "guild", id: "g1", who: "sample-paper-tigers", name: "Paper Tigers" });
   m.group.forEach(([cls, role,,, name], i) => first.push({ t: 0, e: "player", id: p(i), class: cls, role, ...(i ? {} : { leader: true }), ...(name ? { who: id(name), name, ...(m.guild ? { guild: "g1" } : {}) } : {}) }));
   if (m.public) first.push({ t: 0, e: "public", on: true });

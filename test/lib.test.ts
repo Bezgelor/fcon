@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bare, BadStream, RunBuilder, type Event } from "../src/lib/build.ts";
+import { bare, BadStream, MOST_PLAYERS, RunBuilder, type Event } from "../src/lib/build.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
 import { ago, anonymous, grow, more, runAt } from "../src/lib/play.ts";
@@ -113,4 +113,15 @@ test("player and guild numbers", () => {
 test("what the page says is what happened", () => {
   const r = made(0); assert.deepEqual([wipes(r), wins(r)], [2, 3]); assert.equal(oneLiner(r), "Two wipes, then done.");
   assert.equal(bossNote(r.attempts.filter((a) => a.boss === "Aethros")), "First try!"); assert.equal(remark(r, 0), "41% left. Thunder Cross: three deaths. Last one standing: Huck Ironside."); assert.equal(compareTables(r, made(1))[0].rows[0].diff, "−6:28");
+});
+
+test("a world boss takes a crowd, up to the limit", () => {
+  const start = (n: number): Event[] => [{ ...START[0], kind: "world_boss", place: { world: 51, name: "Kraggar the Earth-Render" } }, ...Array.from({ length: n }, (_, i): Event => ({ t: 0, e: "player", id: `p${i}`, class: "medic" }))];
+  assert.equal(readBatch(start(MOST_PLAYERS).map((e) => JSON.stringify(e)).join("\n")).length, MOST_PLAYERS + 1);
+  const everyone = { t: 1000, e: "health", of: Object.fromEntries(Array.from({ length: MOST_PLAYERS }, (_, i) => [`p${i}`, 50])) };
+  assert.equal(readBatch(JSON.stringify(everyone)).length, 1);
+  const r = build(start(MOST_PLAYERS)).run();
+  assert.equal(r.players.length, MOST_PLAYERS); assert.equal(r.crowd, true);
+  assert.throws(() => build(start(MOST_PLAYERS + 1)), BadStream);
+  assert.equal("crowd" in build(START).run(), false);
 });

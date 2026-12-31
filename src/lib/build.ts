@@ -8,7 +8,9 @@ const CLASS: Record<string, string> = { warrior: "Warrior", engineer: "Engineer"
 const ROLE: Record<string, Role> = { tank: "Tank", healer: "Healer", damage: "Damage" };
 /** The last hit within ten seconds before a death counts as its cause, when the server doesn't say. */
 const CAUSE_BEFORE = 10;
-const LIMITS = { events: 3_000_000, players: 40, named: 10_000, attempts: 500, deaths: 8000 };
+/** A dungeon group is small, but a world boss draws a crowd. */
+export const MOST_PLAYERS = 200;
+const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000 };
 
 interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow> }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
@@ -40,7 +42,7 @@ export class RunBuilder {
     this.last = e.t;
     const t = e.t / 1000;
     if (!this.r) {
-      this.r = { ...this.from, version: e.version, difficulty: e.difficulty, place: e.place.name, startedAt: Date.parse(e.started), length: 0, finished: false, sends: e.sends, players: [], attempts: [], deaths: [], health: [] };
+      this.r = { ...this.from, version: e.version, difficulty: e.difficulty, ...(e.kind === "world_boss" ? { crowd: true } : {}), place: e.place.name, startedAt: Date.parse(e.started), length: 0, finished: false, sends: e.sends, players: [], attempts: [], deaths: [], health: [] };
       if (Number.isNaN(this.r.startedAt)) bad("The start isn't a real time.");
       return;
     }

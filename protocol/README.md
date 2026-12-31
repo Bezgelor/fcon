@@ -2,7 +2,7 @@
 
 **Draft, December 30, 2026. FCON receives this, but no game server sends it yet, so details can still change.**
 
-A WildStar server uses this to send its dungeon and expedition runs to FCON while they're being played. It's JSON over
+A WildStar server uses this to send its dungeons, expeditions, and world boss fights to FCON while they're being played. It's JSON over
 HTTPS, so a sender can be written in any language. You don't need code from FCON or from any other server project.
 
 - [`schema.json`](schema.json) defines every event (JSON Schema 2020-12). Use it to check your sender's output.
@@ -50,7 +50,7 @@ Sending a batch twice is harmless, because its number is the same.
 |---|---|
 | One batch | 1 MB unpacked |
 | Batches | 2 a second for each run, more while catching up |
-| Players | 40 in a run |
+| Players | 200 in a run |
 | Length | 12 hours |
 | Silence | After 5 minutes without a batch, the run is closed and shown as cut off |
 
@@ -72,7 +72,7 @@ Introduce a player, guild, unit, or ability before you use it.
 
 | Kind | Fields | When |
 |---|---|---|
-| `run` | `place` {`world`, `name`}, `started`, `version`, `difficulty`, `sends` | First event |
+| `run` | `place` {`world`, `name`}, `started`, `version`, `difficulty`, `sends`, and optionally `kind` | First event |
 | `guild` | `id`, `who`, `name` | Before the first player who belongs to it. Optional |
 | `player` | `id`, `class`, and optionally `role`, `level`, `leader`, `who`, `name`, `guild` | A player joins. Send it again if something changes |
 | `unit` | `id`, `name`, and optionally `creature`, `boss` | Before its first use |
@@ -82,6 +82,8 @@ Introduce a player, guild, unit, or ability before you use it.
 | `end` | `finished` | Last event. Nothing may follow it |
 
 - `world` and `creature` are the ids from the game's own tables. That's how FCON recognizes a place or a boss when names differ.
+- `kind` is `instance` (a dungeon or an expedition, also when it's missing) or `world_boss`. A world boss's `place` is its own name, with the id of the world it's in.
+  Its players are everyone in the fight, not one group.
 - `started` is the time the run began, like `2026-12-30T20:12:11Z`.
 - `version` is your server's version, not the game client's. Runs are only compared within one version.
 - `fight` is a number you choose, new for each attempt. Several bosses can be in one fight, and two fights can overlap.

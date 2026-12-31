@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
+import { MOST_PLAYERS } from "../lib/build.ts";
 import { Api } from "./api.ts";
 import type { Config } from "./config.ts";
 import { KEEP_DAYS, type Row, type Server, type Store } from "./db.ts";
@@ -40,7 +41,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
   });
   s.param("id", (_, res, next, id) => (UUID.test(id) ? next() : void res.status(400).json({ error: "The run id isn't a UUID." })));
   s.param("who", (_, res, next, who) => (WHO.test(who) ? next() : void res.status(400).json({ error: "A `who` has 8 to 80 letters, digits, underscores, and hyphens." })));
-  s.get("/hello", (_, res) => void res.json({ realm: from(res).realm, project: from(res).project, limits: { batch: MAX_BATCH, players: 40, hours: 12, quiet: 300 } }));
+  s.get("/hello", (_, res) => void res.json({ realm: from(res).realm, project: from(res).project, limits: { batch: MAX_BATCH, players: MOST_PLAYERS, hours: 12, quiet: 300 } }));
   s.post("/runs/:id/batches/:n", express.raw({ type: "application/x-ndjson", limit: MAX_BATCH }), async (req, res) => {
     const n = Number(req.params.n);
     if (!/^\d{1,7}$/.test(String(req.params.n))) return void res.status(400).json({ error: "The batch number isn't a whole number." });

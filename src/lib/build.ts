@@ -1,0 +1,190 @@
+import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Player, type Role, type Run, type Use } from "./types.ts";
+
+/** One line of the stream (protocol/README.md). Its own fields were checked against protocol/schema.json before it gets here. */
+export interface Event { t: number; e: string; [field: string]: any }
+export class BadStream extends Error { line?: number }
+
+const CLASS: Record<string, string> = { warrior: "Warrior", engineer: "Engineer", esper: "Esper", medic: "Medic", stalker: "Stalker", spellslinger: "Spellslinger" };
+const ROLE: Record<string, Role> = { tank: "Tank", healer: "Healer", damage: "Damage" };
+/** The last hit within ten seconds before a death counts as its cause, when the server doesn't say. */
+const CAUSE_BEFORE = 10;
+const LIMITS = { events: 3_000_000, players: 40, named: 10_000, attempts: 500, deaths: 8000 };
+
+interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow> }
+interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
+
+/** Turns a stream into a run, a few events at a time. `run()` can be asked for at any moment. */
+export class RunBuilder {
+  over = false;
+  /** Whether the group made it public. Undefined until the stream says something. */
+  isPublic: boolean | undefined;
+  private r: Run | undefined;
+  private people: Person[] = [];
+  private slot = new Map<string, number>();
+  private guilds = new Map<string, { who: string; name: string }>();
+  private units = new Map<string, { name: string; boss: boolean }>();
+  private abilities = new Map<number, string>();
+  private fights = new Map<number, Fight>();
+  private last = 0;
+  private count = 0;
+  private readonly from: { realm: string; project: string };
+  /** Takes only these two: what's in a run ends up on its page. */
+  constructor({ realm, project }: { realm: string; project: string }) { this.from = { realm, project }; }
+
+  push(e: Event): void {
+    const bad = (why: string): never => { throw new BadStream(why); };
+    if (this.over) bad("Something follows the end of the run.");
+    if (++this.count > LIMITS.events) bad("The run is too long.");
+    if (e.t < this.last) bad("The clock runs backward.");
+    if (!this.r !== (e.e === "run")) bad(this.r ? "A run starts only once." : "A run starts with a run event.");
+    this.last = e.t;
+    const t = e.t / 1000;
+    if (!this.r) {
+      this.r = { ...this.from, version: e.version, difficulty: e.difficulty, place: e.place.name, startedAt: Date.parse(e.started), length: 0, finished: false, sends: e.sends, players: [], attempts: [], deaths: [], health: [] };
+      if (Number.isNaN(this.r.startedAt)) bad("The start isn't a real time.");
+      return;
+    }
+    const r = this.r;
+    r.length = t;
+    const player = (id: string): number => this.slot.get(id) ?? bad(`There's no player ${id}.`);
+    const known = (id: string | undefined) => { if (id !== undefined && !this.slot.has(id) && !this.units.has(id)) bad(`There's no player or unit ${id}.`); };
+    const what = (id: number | undefined) => (id === undefined ? UNKNOWN : this.abilities.get(id) ?? bad(`There's no ability ${id}.`));
+    const by = (id: string | undefined) => (id === undefined ? UNKNOWN : this.slot.has(id) ? "Another player" : this.units.get(id)!.name);
+    const add = (l: number[], i: number, n: number) => { l[i] = (l[i] ?? 0) + n; };
+    switch (e.e) {
+      case "guild": if (this.guilds.size > LIMITS.players) bad("Too many guilds."); this.guilds.set(e.id, { who: e.who, name: e.name }); break;
+      case "player": {
+        if (e.guild !== undefined && !this.guilds.has(e.guild)) bad(`There's no guild ${e.guild}.`);
+        let i = this.slot.get(e.id);
+        if (i === undefined) {
+          if (this.units.has(e.id)) bad(`${e.id} is already a unit.`);
+          if (this.people.length >= LIMITS.players) bad("Too many players.");
+          i = this.people.length; this.slot.set(e.id, i); this.people.push({ id: e.id });
+        }
+        const guild = this.guilds.get(e.guild);
+        Object.assign(this.people[i], { who: e.who, guild: guild?.who, gone: false });
+        r.players[i] = { cls: CLASS[e.class], ...(e.role ? { role: ROLE[e.role] } : {}), ...(e.name ? { name: e.name } : {}), ...(guild ? { guild: guild.name } : {}) };
+        break;
+      }
+      case "leave": this.people[player(e.id)].gone = true; break;
+      case "unit": if (this.slot.has(e.id)) bad(`${e.id} is already a player.`); if (this.units.size > LIMITS.named) bad("Too many units."); this.units.set(e.id, { name: e.name, boss: !!e.boss }); break;
+      case "ability": if (this.abilities.size > LIMITS.named) bad("Too many abilities."); this.abilities.set(e.id, e.name); break;
+      case "pull": {
+        for (const u of e.units) if (!this.units.has(u)) bad(`There's no unit ${u}.`);
+        if (this.fights.has(e.fight)) bad("This fight is already going on.");
+        if (r.attempts.length >= LIMITS.attempts) bad("Too many attempts.");
+        const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
+        r.attempts.push(a);
+        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map() });
+        break;
+      }
+      case "over": {
+        const f = this.fights.get(e.fight) ?? bad("This fight isn't going on.");
+        this.close(f, t, { won: e.result === "won", left: e.result === "won" ? 0 : Math.ceil(e.left), ...(e.result === "reset" ? { reset: true } : {}) });
+        this.fights.delete(e.fight);
+        break;
+      }
+      case "hit": {
+        known(e.from); known(e.to);
+        const a = this.slot.get(e.from), b = this.slot.get(e.to), f = this.fight(e.from, e.to), name = e.fall ? "A fall" : what(e.ability);
+        if (b !== undefined) {
+          const source = e.fall ? GROUND : by(e.from);
+          if (e.n > 0) this.people[b].last = { t, by: source, what: name };
+          if (f) { add(f.a.taken, b, e.n); const w = this.took(f, b, source, name); tally(w, e); w.stopped += (e.shield ?? 0) + (e.absorbed ?? 0); }
+        } else if (a !== undefined && f) { add(f.a.damage, a, e.n); const u = this.did(f, a, name, false); tally(u, e); u.over += e.over ?? 0; }
+        break;
+      }
+      case "heal": {
+        known(e.from); known(e.to);
+        // Healing counts for the player who did it, when it reached a player.
+        const a = this.slot.get(e.from), f = this.fight(e.from, e.to), name = what(e.ability);
+        if (a !== undefined && this.slot.has(e.to) && f) { add(f.a.healing, a, e.n); const u = this.did(f, a, name, true); tally(u, e); u.over += e.over ?? 0; }
+        break;
+      }
+      case "miss": { known(e.from); known(e.to); const b = this.slot.get(e.to), f = this.fight(e.from, e.to), name = what(e.ability); if (b !== undefined && f) this.took(f, b, by(e.from), name).missed++; break; }
+      case "interrupt": known(e.from); known(e.to); what(e.ability); break;
+      case "health": {
+        for (const [id, h] of Object.entries(e.of as Record<string, number>)) {
+          known(id);
+          const i = this.slot.get(id);
+          if (i !== undefined) { this.people[i].hp = h; continue; }
+          for (const f of this.fights.values()) if (f.units.has(id)) {
+            // Several bosses in one fight: the one with the most left counts.
+            const l = f.a.boss_health, now = f.units.size > 1 ? Math.max(h, ...[...f.units].filter((u) => u !== id).map((u) => (e.of[u] as number) ?? 0)) : h;
+            f.a.left = Math.ceil(now);
+            if (!l.length || t - l[l.length - 1].t >= 5) l.push({ t, h: Math.ceil(now) });
+          }
+        }
+        this.sample(t);
+        break;
+      }
+      case "death": {
+        const i = player(e.id), p = this.people[i];
+        known(e.by);
+        if (r.deaths.length >= LIMITS.deaths) bad("Too many deaths.");
+        const recent = p.last && t - p.last.t <= CAUSE_BEFORE ? p.last : undefined, open = [...this.fights.values()].at(-1);
+        const said = e.fall ? { by: GROUND, what: "A fall" } : e.by !== undefined || e.ability !== undefined ? { by: by(e.by), what: what(e.ability) } : recent;
+        r.deaths.push({ t, player: i, cause: said?.what ?? UNKNOWN, by: said?.by ?? UNKNOWN, attempt: open ? r.attempts.indexOf(open.a) : -1 });
+        p.last = undefined;
+        if (r.sends.includes("health")) { p.hp = 0; this.sample(t); }
+        break;
+      }
+      case "alive": player(e.id); break;
+      case "phase": if (!this.fights.has(e.fight)) bad("This fight isn't going on."); break;
+      case "public": this.isPublic = e.on; break;
+      case "gap": r.missing = true; break;
+      case "end": if (this.fights.size) bad("The run ended inside a fight."); r.finished = e.finished; this.over = true; break;
+      // "beat", and kinds that are newer than this code.
+    }
+  }
+
+  /** The stream broke off. What was going on ends here. */
+  cut(): void {
+    if (!this.r || this.over) return;
+    for (const f of this.fights.values()) this.close(f, this.last / 1000, { won: false, reset: true });
+    this.fights.clear();
+    this.r.missing = true; this.over = true;
+  }
+
+  /** The run so far. A copy, so it doesn't change while somebody is drawing it. */
+  run(): Run {
+    if (!this.r || !this.r.players.length) throw new BadStream("The run has no players yet.");
+    const r = this.r, full = (l: number[]) => r.players.map((_, i) => l[i] ?? 0), open = new Map([...this.fights.values()].map((f) => [f.a, f]));
+    return { ...r, ...(this.over ? {} : { live: true }), players: r.players.map((p) => ({ ...p })), deaths: [...r.deaths], health: [...r.health], attempts: r.attempts.map((a) => {
+      const f = open.get(a);
+      return { ...a, damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, detail: detail(f) } : {}) };
+    }) };
+  }
+  /** Who's who for the server that sent this. Never part of a page. */
+  whos(): { slot: number; who?: string; guild?: string }[] { return this.people.map((p, slot) => ({ slot, who: p.who, guild: p.guild })); }
+  guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
+  /** A player said no: only class and role stay. */
+  forget(who: string): void { this.people.forEach((p, i) => { if (p.who === who) { p.who = p.guild = undefined; const q = this.r!.players[i]; delete q.name; delete q.guild; } }); }
+
+  private fight(...ids: (string | undefined)[]): Fight | undefined {
+    let open: Fight | undefined;
+    for (const f of this.fights.values()) { if (ids.some((i) => i !== undefined && f.units.has(i))) return f; open = f; }
+    return open;
+  }
+  private sample(t: number): void {
+    const here = this.people.filter((p) => !p.gone && p.hp !== undefined);
+    if (!here.length) return;
+    const h = here.reduce((n, p) => n + p.hp!, 0) / here.length, l = this.r!.health;
+    if (l.length && l[l.length - 1].t === t) l[l.length - 1].h = h; else l.push({ t, h });
+  }
+  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, detail: detail(f) }); }
+  private did(f: Fight, player: number, ability: string, heal: boolean): Use {
+    const k = `${player}|${heal}|${ability}`; let u = f.did.get(k);
+    if (!u) f.did.set(k, (u = { player, ability, heal, n: 0, crits: 0, total: 0, most: 0, over: 0 }));
+    return u;
+  }
+  private took(f: Fight, player: number, source: string, ability: string): Blow {
+    const k = `${player}|${source}|${ability}`; let b = f.took.get(k);
+    if (!b) f.took.set(k, (b = { player, by: source, ability, n: 0, crits: 0, total: 0, most: 0, stopped: 0, missed: 0 }));
+    return b;
+  }
+}
+const tally = (x: Use | Blow, e: Event) => { x.n++; x.total += e.n; x.most = Math.max(x.most, e.n); if (e.crit) x.crits++; };
+const detail = (f: Fight) => ({ did: [...f.did.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total), took: [...f.took.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total) });
+/** Without the ability lists, which only the tables need. */
+export const bare = (r: Run): Run => ({ ...r, attempts: r.attempts.map(({ detail: _, ...a }) => a) });

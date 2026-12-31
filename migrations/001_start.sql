@@ -1,61 +1,74 @@
-CREATE TABLE users (
+-- Game servers that may send runs. Only the hash of a key is kept.
+CREATE TABLE servers (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  provider text NOT NULL,
-  subject text NOT NULL,
-  label text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (provider, subject)
-);
-CREATE TABLE sessions (
-  hash bytea PRIMARY KEY,
-  user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
-  expires_at timestamptz NOT NULL
-);
-CREATE TABLE upload_keys (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+  realm text NOT NULL UNIQUE,
+  project text NOT NULL,
   hash bytea NOT NULL UNIQUE,
+  -- Everything from it is made up, and every page says so.
+  sample boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   used_at timestamptz
 );
--- Which version a server ran, and when. A run whose realm and time aren't in here has no known version.
-CREATE TABLE realm_versions (
-  realm text NOT NULL,
-  project text NOT NULL,
-  version text NOT NULL,
-  from_at timestamptz NOT NULL,
-  to_at timestamptz,
-  PRIMARY KEY (realm, from_at)
+-- `who` is the server's own lasting id. `address` is the secret part of the page's URL, so it can be replaced without losing a run.
+CREATE TABLE people (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  server_id bigint NOT NULL REFERENCES servers,
+  who text NOT NULL,
+  address text NOT NULL UNIQUE,
+  UNIQUE (server_id, who)
+);
+CREATE TABLE guilds (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  server_id bigint NOT NULL REFERENCES servers,
+  who text NOT NULL,
+  name text,
+  address text NOT NULL UNIQUE,
+  UNIQUE (server_id, who)
 );
 CREATE TABLE runs (
-  id text PRIMARY KEY,
-  user_id bigint REFERENCES users ON DELETE CASCADE,
-  sample boolean NOT NULL DEFAULT false,
-  listed boolean NOT NULL DEFAULT false,
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  server_id bigint NOT NULL REFERENCES servers,
+  -- The id the server made up for this run.
+  key uuid NOT NULL,
+  address text NOT NULL UNIQUE,
+  public boolean NOT NULL DEFAULT false,
+  state text NOT NULL DEFAULT 'live' CHECK (state IN ('live', 'over', 'cut')),
+  -- The batch we're waiting for.
+  next int NOT NULL DEFAULT 0,
   place text NOT NULL,
   players int NOT NULL,
-  realm text NOT NULL,
-  project text,
-  version text,
+  version text NOT NULL,
+  difficulty text NOT NULL,
   started_at timestamptz NOT NULL,
-  digest bytea NOT NULL,
-  -- The run as the reader worked it out (src/lib/types.ts).
-  run jsonb NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (sample OR user_id IS NOT NULL),
-  UNIQUE NULLS NOT DISTINCT (user_id, digest)
+  last_at timestamptz NOT NULL DEFAULT now(),
+  -- The run as src/lib/build.ts worked it out. Empty while it's live: then it's in memory, and can be rebuilt from the batches.
+  run jsonb,
+  CHECK (state = 'live' OR run IS NOT NULL),
+  UNIQUE (server_id, key)
 );
-CREATE INDEX runs_listed ON runs (started_at DESC) WHERE listed;
-CREATE INDEX runs_alike ON runs (place, players, project, version, started_at DESC);
--- What was uploaded, gzipped. Kept for 90 days so reading mistakes can be fixed.
-CREATE TABLE recordings (
-  run_id text PRIMARY KEY REFERENCES runs ON DELETE CASCADE,
+CREATE INDEX runs_public ON runs (started_at DESC) WHERE public;
+CREATE INDEX runs_live ON runs (last_at) WHERE state = 'live';
+CREATE INDEX runs_alike ON runs (server_id, place, players, version, difficulty) WHERE public;
+CREATE TABLE run_people (
+  run_id bigint NOT NULL REFERENCES runs ON DELETE CASCADE,
+  slot int NOT NULL,
+  person_id bigint NOT NULL REFERENCES people ON DELETE CASCADE,
+  PRIMARY KEY (run_id, slot)
+);
+CREATE INDEX run_people_person ON run_people (person_id);
+-- Runs where more than half the group is from the guild.
+CREATE TABLE run_guilds (
+  run_id bigint NOT NULL REFERENCES runs ON DELETE CASCADE,
+  guild_id bigint NOT NULL REFERENCES guilds ON DELETE CASCADE,
+  PRIMARY KEY (run_id, guild_id)
+);
+CREATE INDEX run_guilds_guild ON run_guilds (guild_id);
+-- The stream as it arrived, gzipped. Kept for 90 days, so mistakes in reading it can be fixed.
+CREATE TABLE batches (
+  run_id bigint NOT NULL REFERENCES runs ON DELETE CASCADE,
+  n int NOT NULL,
   body bytea NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, n)
 );
-CREATE TABLE reports (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  run_id text NOT NULL REFERENCES runs ON DELETE CASCADE,
-  reason text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
+CREATE INDEX batches_created ON batches (created_at);

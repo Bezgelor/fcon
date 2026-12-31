@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Puts out what's built here. If the new version doesn't answer, the one before comes back. FCON_SSH holds the ssh command for the server.
+# "release back" returns to the version before.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${FCON_SSH:?Set FCON_SSH, for example \"ssh -i key root@server\"}"
+if [ "${1:-}" = back ]; then id=back; else
+	id=$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)
+	[ -z "$(git status --porcelain -- .)" ] || { echo "Commit first, so it's known what's running." >&2; exit 1; }
+	work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+	git archive HEAD . | tar -x -C "$work"
+	(cd "$work" && npm ci --silent && npx tsc -p . && npm prune --omit=dev --silent)
+	tar -cz -C "$work" package.json node_modules dist/src public protocol migrations | $FCON_SSH "umask 022; mkdir -p /opt/fcon/releases/$id && tar -xz --no-same-owner -C /opt/fcon/releases/$id"
+fi
+$FCON_SSH "bash -s -- $id" <<'S'
+set -euo pipefail
+cd /opt/fcon; id=$1; was=$(readlink current || true)
+use() { ln -sfn "$1" next && mv -T next current; systemctl restart fcon; for _ in $(seq 40); do curl -fsS -m 2 -o /dev/null http://127.0.0.1:4680/healthz 2>/dev/null && return 0; sleep 0.5; done; return 1; }
+if [ "$id" = back ]; then to=$(readlink previous) || { echo "There's no version before this one." >&2; exit 1; }; else to=releases/$id; fi
+if use "$to"; then [ -z "$was" ] || [ "$was" = "$to" ] || ln -sfn "$was" previous; echo "Running: $to"
+else echo "$to doesn't answer." >&2; journalctl -u fcon -n 20 --no-pager >&2; [ -z "$was" ] || { use "$was" && echo "Back to: $was" >&2; }; exit 1; fi
+systemctl is-enabled -q fcon-sample && systemctl restart fcon-sample || true
+# The newest five stay.
+ls -1d releases/* | sort | head -n -5 | while read -r d; do [ "$d" = "$(readlink current)" ] || [ "$d" = "$(readlink previous || true)" ] || rm -rf -- "$d"; done
+S

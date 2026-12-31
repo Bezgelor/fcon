@@ -1,6 +1,6 @@
 import { arrow, badge, BLUE, cross, curve, esc, f1, INK, PAPER, print, rng, shaky, stroke, tip, write, type Point } from "./pencil.ts";
 import { boss, struck } from "./doodles.ts";
-import { bossNote, clock, labels, plural } from "./words.ts";
+import { bossNote, clock, labels, outcome } from "./words.ts";
 import type { Run } from "./types.ts";
 
 /**
@@ -103,23 +103,26 @@ export function map(run: Run, w: number, o: MapOptions = {}): string {
   place.bosses.forEach((name, b) => {
     const stop = L.stops[b], tries = run.attempts.map((a, i) => ({ a, i })).filter((t) => t.a.boss === name), falls = fallsOn(b);
     if (falls.length) {
-      const { at: [px, py], text } = L.pits[b], deepest = Math.max(...falls.map((d) => Number(/\d+/.exec(d.cause)?.[0] ?? 0))), many = falls.length > 1;
+      const { at: [px, py], text } = L.pits[b], said = falls.length > 1 ? `${falls.length} falls` : "fell";
       const hole = `<ellipse cx="${px}" cy="${py}" rx="31" ry="17" fill="${INK}" fill-opacity="0.22"/>${stroke(`M${px - 31} ${py}C${px - 28} ${py - 22} ${px + 28} ${py - 22} ${px + 31} ${py}C${px + 26} ${py + 22} ${px - 26} ${py + 22} ${px - 32} ${py + 2}M${px - 20} ${py - 12}L${px - 14} ${py - 2}M${px - 9} ${py - 15}L${px - 6} ${py - 4}M${px + 4} ${py - 16}L${px + 3} ${py - 5}M${px + 17} ${py - 13}L${px + 12} ${py - 3}`, INK, 2.6)}`;
-      const words = many ? [`${falls.length} falls,`, `up to ${deepest} meters`] : ["fell", `${deepest} ${plural(deepest, "meter")}`];
       layer(`<g ${tip(...falls.map((d) => `${clock(d.t)}  ${names[d.player]}. ${d.cause}`))}>${hole}${cross(px, py + 6, 8, 3)}</g>`,
-        phone ? write(text[0], text[1], words[0], 23) + write(text[0], text[1] + 23, words[1], 23) : write(text[0], text[1], words.join(" "), size));
+        write(text[0], text[1], said, phone ? 23 : size));
     }
     for (const won of [false, true]) {
-      const set = tries.filter((t) => t.a.won === won);
+      const set = tries.filter((t) => t.a.won === won && !t.a.going);
       if (!set.length) continue;
       const side = won ? stop.won : stop.lost, first = set[0].i + 1, last = set[set.length - 1], text = first === last.i + 1 ? String(first) : `${first}-${last.i + 1}`, g = rng(last.i * 7 + 2);
       const deaths = run.deaths.filter((d) => set.some((t) => t.i === d.attempt)), shown = deaths.length > 6 ? 4 : deaths.length, gap = phone ? 21 : 25;
-      const about = tip(...set.map((t) => `Attempt ${t.i + 1}: ${t.a.won ? "defeated" : t.a.left + "% left"} after ${clock(t.a.length)}`));
+      const about = tip(...set.map((t) => `Attempt ${t.i + 1}: ${outcome(t.a).toLowerCase()} after ${clock(t.a.length)}`));
       const body = `<g ${about}>${arrow(side.arrow, phone ? 21 : 30, won, first + 19)}</g>`;
       layer((o.link ? `<a href="${esc(o.link(last.i))}" data-soft aria-label="${esc(name)}, attempt ${last.a.no}">${body}</a>` : body)
         + deaths.slice(0, shown).map((d, q) => `<g ${tip(`${clock(d.t)}  ${names[d.player]}`, d.cause)}>${cross(side.crosses[0] + q * gap + (g() - 0.5) * 4, side.crosses[1] + (g() - 0.5) * 9, phone ? 7 : 8.5, last.i * 9 + q)}</g>`).join(""),
         badge(side.badge[0], side.badge[1], text, set.some((t) => t.i === o.selected)) + (shown < deaths.length ? write(side.crosses[0] + shown * gap - 4, side.crosses[1] + 9, `+${deaths.length - shown}`, size) : ""));
     }
+    // A fight that isn't over yet: a faint arrow on its way.
+    const now = tries.find((t) => t.a.going);
+    if (now) layer(`<g class="going" ${tip(`Attempt ${now.i + 1}: ${outcome(now.a).toLowerCase()} after ${clock(now.a.length)}`)}>${arrow(stop.won.arrow, phone ? 21 : 30, true, now.i + 20)}</g>`
+      + run.deaths.filter((d) => d.attempt === now.i).slice(0, 6).map((d, q) => `<g ${tip(`${clock(d.t)}  ${names[d.player]}`, d.cause)}>${cross(stop.won.crosses[0] + q * (phone ? 21 : 25), stop.won.crosses[1], phone ? 7 : 8.5, now.i * 9 + q)}</g>`).join(""), badge(stop.won.badge[0], stop.won.badge[1], String(now.i + 1), now.i === o.selected));
     if (tries.length) layer(tries.some((t) => t.a.won) ? `<g transform="translate(${stop.at.join(" ")}) scale(${L.scale})">${struck}</g>` : "", write(stop.note[0], stop.note[1], bossNote(tries.map((t) => t.a)), size));
   });
   // Names stay in print, so they can always be read.

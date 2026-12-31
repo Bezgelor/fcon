@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Prepares a Debian server for FCON, once. Runs there as root, and running it again changes nothing. It doesn't touch the web server.
+# Usage: setup NODE_VERSION FCON_ADDRESS
+set -euo pipefail
+node=${1:?} address=${2:?} here=$(cd "$(dirname "$0")" && pwd)
+getent passwd fcon >/dev/null || useradd --system --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin fcon
+install -d -m 0755 /opt/fcon /opt/fcon/releases
+install -d -m 0750 /etc/fcon
+if [ ! -x "/opt/fcon/node-$node/bin/node" ]; then
+	tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; file=node-$node-linux-x64.tar.xz
+	(cd "$tmp" && curl -fsSLO "https://nodejs.org/dist/$node/$file" && curl -fsSLO "https://nodejs.org/dist/$node/SHASUMS256.txt" && grep " $file\$" SHASUMS256.txt | sha256sum -c --quiet && mkdir n && tar -xJf "$file" -C n --strip-components=1 --no-same-owner && install -D -m 0755 n/bin/node "/opt/fcon/node-$node/bin/node" && install -m 0644 n/LICENSE "/opt/fcon/node-$node/LICENSE")
+fi
+ln -sfn "node-$node" /opt/fcon/node
+sql() { runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAt "$@"; }
+[ "$(cd / && sql -c "SELECT 1 FROM pg_roles WHERE rolname = 'fcon'")" = 1 ] || (cd / && sql -c "CREATE ROLE fcon LOGIN CONNECTION LIMIT 20")
+[ "$(cd / && sql -c "SELECT 1 FROM pg_database WHERE datname = 'fcon'")" = 1 ] || (cd / && sql -c "CREATE DATABASE fcon OWNER fcon ENCODING 'UTF8' TEMPLATE template0")
+(cd / && sql -c "REVOKE ALL ON DATABASE fcon FROM PUBLIC")
+[ -f /etc/fcon/env ] || printf 'NODE_ENV=production\nFCON_DATABASE=postgresql://fcon@%%2Fvar%%2Frun%%2Fpostgresql/fcon\nFCON_BASE_URL=%s\nFCON_PROXIES=1\n' "$address" >/etc/fcon/env
+chmod 0640 /etc/fcon/env; chown root:fcon /etc/fcon /etc/fcon/env
+install -m 0644 "$here/fcon.service" "$here/fcon-sample.service" /etc/systemd/system/
+systemctl daemon-reload

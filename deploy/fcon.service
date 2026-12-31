@@ -1,0 +1,37 @@
+[Unit]
+Description=FCON
+Wants=network-online.target postgresql.service
+After=network-online.target postgresql.service
+
+[Service]
+User=fcon
+Group=fcon
+EnvironmentFile=/etc/fcon/env
+WorkingDirectory=/opt/fcon/current
+ExecStart=/opt/fcon/node/bin/node dist/src/server/main.js
+Restart=on-failure
+RestartSec=2
+UMask=0027
+# It shares a machine, so it can't take the others' memory or processor.
+MemoryMax=768M
+CPUWeight=50
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+# Caddy and the database are on this machine. It has no reason to call anyone else.
+IPAddressDeny=any
+IPAddressAllow=localhost
+InaccessiblePaths=-/etc/dred -/etc/dred-private -/var/lib/dred -/etc/dred-signer -/var/lib/dred-signer -/run/dred-signer -/var/lib/forgejo -/etc/forgejo
+
+[Install]
+WantedBy=multi-user.target

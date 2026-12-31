@@ -1,7 +1,7 @@
 # FCON: the short spec
 
-**Draft, December 30, 2026. The design is settled. Built so far: the sample pages, a first site that runs on one computer
-with made-up runs ([fcon](../../fcon/README.md)), and the draft of the stream protocol. Nothing is online.**
+**Draft, December 30, 2026. The design is settled. Built so far: the whole site ([fcon](../../fcon/README.md)) with the receiver,
+live pages, players, guilds, and the API, fed by a pretend server with made-up runs. No game server sends anything yet.**
 
 FCON shows players what happened in their dungeon and expedition runs. The game server streams each run to the FCON site
 while it's being played. Players install nothing.
@@ -47,6 +47,7 @@ Comparing two runs has an API counterpart too. A page for each dungeon could fol
   address is random and too long to guess, and search engines are told to stay out.
 - **Links only go down:** from a player or a guild to their runs. A run never links to its players or guilds, because one shared
   run would then open everything they've done.
+- **A guild's page shows the runs where more than half the group is from that guild** (Jason, December 30).
 - **An address isn't made from an id,** so it can be replaced later without losing any runs.
 - **Somebody who leaves a guild still knows its address.** That's the first good reason for replacing one.
 - **A run that's made public keeps its address.** Made private again, it leaves the front page, but people who have the address can still open it.
@@ -78,6 +79,14 @@ database, and pages read only from there. All the fight detail comes along. No r
   - The signal costs almost nothing when nobody listens.
   - The listener runs outside the zone's process and has a fixed limit. It drops events before it ever holds up a fight.
   - The performance work reads the design before anything is built, and a crowd test measures the cost before it ships.
+- **A letterbox between the game and FCON** (a proposal from the Bezgelor side):
+  - The zone drops one bundle per tick into a small box in memory and moves on. It never waits, and it never knows how FCON is doing.
+  - A separate writer empties that box into PostgreSQL, in a database of its own, apart from the characters. One row is one packed
+    bundle, never one hit. It has its own few connections and steps back when the database is slow, because saving characters comes first.
+  - FCON takes the batches at its own pace. Only what it has confirmed is deleted, in whole time slices. If FCON is down, the letters wait and arrive in order.
+  - Events are lost only when the box or the database's limit is full, and always marked with a `gap`.
+  - An opt-out also covers letters that are still waiting. "Live" then means live as long as FCON keeps up.
+  - How big both limits should be has to be measured in the crowd test. The protocol doesn't change: it already numbers and confirms batches.
 
 **One protocol for every server project** (Jason, December 30)
 - [The protocol](../../fcon/protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its sender in Elixir, and another project may use Rust or C#.
@@ -118,14 +127,13 @@ database, and pages read only from there. All the fight detail comes along. No r
 **Open questions**
 | Question | Proposal |
 |---|---|
-| Which runs are on a guild's page? | **Open, for Jason.** Proposal: runs where more than half the group is from that guild |
 | How much data? | Not measured. A test on a private world has to answer it, along with the cost to the server |
 
-**The draft so far:** the protocol and the tables in `fcon/migrations/002_servers.sql`. Nothing receives a stream yet.
+**What's there:** the receiver, the live page, the replay, and a pretend server that uses the protocol like a real one would.
 
 ## The map
 
-- **From the data:** each attempt and how it ended, who died and to what, and how far they fell.
+- **From the data:** each attempt and how it ended, who died and to what, and who fell.
 - **It's a drawing of the place, not a survey.** Building the site showed that the map doesn't need player positions. That
   takes the biggest risk out of the first version. Positions could add the true route later.
 - **Drawn once for each dungeon:** the ground, and one doodle for each boss. We draw them ourselves. No game art goes in.
@@ -146,32 +154,31 @@ database, and pages read only from there. All the fight detail comes along. No r
 - **Why its own site:** if FCON breaks or gets flooded, addon updates keep working, and data from other servers stays away
   from the signed releases. The cost is a second service to run, update, and back up.
 - **Why Express fits:** the drawing code is TypeScript and runs on the server and in the browser, so nothing is written twice.
-- **The setup:** Node LTS, Express 5, TypeScript, PostgreSQL, and one container. Pages are made on the server, so a shared
+- **The setup:** Node LTS, Express 5, TypeScript, and PostgreSQL. Pages are made on the server, so a shared
   link opens fast and works on a phone. No page framework, because the drawing code already exists in the sample pages.
 - **Sign-in:** none in the first version.
 - **Streams are treated with care:** each server has its own key, with limits on size and speed, and every name and number is
   checked again on the site.
 - **Deploying:** one command puts out a new version and one takes it back. Database changes run first and never remove
-  anything the previous version still needs. Where it runs and what it costs are Jason's decision, later.
+  anything the previous version still needs.
+- **Where:** on the same server as DRED, behind its Caddy (Jason, December 30). FCON gets its own account, database, and limits there, and can't open DRED's files.
 
 ## What has to be built
 
 | Part | Where | Size | Note |
 |---|---|---|---|
-| Receiver and live pages | FCON | Medium | Takes the stream, keeps the run, and draws it as it grows |
-| Front page replay | FCON | Small | Names are replaced on the server |
+| Receiver and live pages | FCON | Built | Takes the stream, keeps the run, and draws it as it grows |
+| Front page replay | FCON | Built | Names are replaced on the server |
 | Signal and sender | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
-| Player and guild pages, and the API | FCON | Small | The same data as the pages |
+| Player and guild pages, and the API | FCON | Built | The same data as the pages |
 | Addresses, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is sent |
 | Maps | FCON | Small each | One drawing for each dungeon, plus its bosses |
-
-The first site still has sign-in and a door for players' uploads, with keys for DRED. Both come out when the receiver goes in.
 
 To run it: one small web service, one database, and backups.
 
 ## Order of work
 
-1. The receiver, the live page, and the replay, fed by a pretend server on one computer. Bezgelor isn't touched.
+1. The receiver, the live page, and the replay, fed by a pretend server. **Done.** Bezgelor isn't touched.
 2. The signal and the sender in Bezgelor, once the performance work has read the design.
 3. A test on a private world, with scripted players: is everything there, how much data is it, and what does it cost the server?
    A crowd test follows. **If the cost is too high, we send less detail or stop here.**

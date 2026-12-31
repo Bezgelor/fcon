@@ -33,32 +33,40 @@ function causes(deaths: Death[]): [string, number][] {
   return [...n].sort((a, b) => b[1] - a[1]);
 }
 
-export const wipes = (run: Run): number => run.attempts.filter((a) => !a.won).length;
+export const failed = (a: Attempt): boolean => !a.won && !a.going && !a.reset;
+export const wipes = (run: Run): number => run.attempts.filter(failed).length;
+/** How an attempt ended, or stands, in a few words. */
+export const outcome = (a: Attempt): string => (a.won ? "Defeated" : a.going ? (a.left === null ? "Fighting now" : `Fighting, ${a.left}% left`) : `${a.reset ? "Reset, " : ""}${a.left === null ? "ended" : a.left + "% left"}`);
 export const wins = (run: Run): number => run.attempts.filter((a) => a.won).length;
 
 /** The two lines at the top of the map. */
 export function verdict(run: Run): [string, string] {
-  const w = wipes(run), b = wins(run), first = `${cap(w)} ${plural(w, "wipe")}, ${low(b)} ${plural(b, "boss", "bosses")} down.`;
+  const w = wipes(run), b = wins(run), now = run.attempts.find((a) => a.going);
+  if (now) return [`${shortName(now.boss)}, attempt ${now.no}.`, now.left === null ? "Fighting now." : `Fighting now: ${now.left}% left.`];
+  if (run.live && !run.attempts.length) return ["On the way in.", "No fight yet."];
+  const first = `${cap(w)} ${plural(w, "wipe")}, ${low(b)} ${plural(b, "boss", "bosses")} down.`;
   if (!run.deaths.length) return [first, "Nobody died."];
   const all = causes(run.deaths), most = all[0]?.[1] ?? 0, top = all.filter((c) => c[1] === most).map((c) => c[0]);
   if (most < 2 || top.length > 2) return [first, `${cap(run.deaths.length)} ${plural(run.deaths.length, "death")}.`];
   return [first, `Look out for ${top.join(" and ")}: ${low(most)} deaths${top.length > 1 ? " each" : ""}.`];
 }
 
-/** The handwritten line beside one attempt. It may tease the player who recorded, never anyone else. */
+/** The handwritten line beside one attempt. It never makes fun of a player by name. */
 export function remark(run: Run, i: number): string {
   const a = run.attempts[i], deaths = run.deaths.filter((d) => d.attempt === i);
   if (a.won) return `Down in ${clock(a.length)}. ${deaths.length ? `${cap(deaths.length)} ${plural(deaths.length, "death")}.` : "Nobody died."}`;
-  const top = causes(deaths)[0], last = deaths.at(-1), out = [`${a.left}% left.`];
+  if (a.going) return `${a.left === null ? "Fighting now." : `Fighting now, ${a.left}% left.`} ${deaths.length ? `${cap(deaths.length)} ${plural(deaths.length, "death")} so far.` : "Everybody's up."}`;
+  const top = causes(deaths)[0], last = deaths.at(-1), out = [a.reset ? "The boss went home." : a.left === null ? "It ended here." : `${a.left}% left.`];
   if (top && top[1] > 1) out.push(`${top[0]}: ${low(top[1])} deaths.`);
-  if (run.players.length > 1 && deaths.length === run.players.length && last && run.players[last.player].self) out.push("You were the last one standing.");
+  if (run.players.length > 1 && deaths.length === run.players.length && last) out.push(`Last one standing: ${labels(run)[last.player]}.`);
   return out.join(" ");
 }
 
 /** The note beside a boss on the map, from all attempts at it. */
 export function bossNote(attempts: Attempt[]): string {
-  const lost = attempts.filter((a) => !a.won), won = attempts.some((a) => a.won), best = Math.min(...lost.map((a) => a.left));
-  if (!lost.length) return "First try!";
+  const now = attempts.find((a) => a.going), lost = attempts.filter(failed), won = attempts.some((a) => a.won), best = Math.min(...lost.map((a) => a.left ?? 100));
+  if (now) return now.left === null ? "Fighting now!" : `Fighting now! ${now.left}% left.`;
+  if (!lost.length) return won ? "First try!" : "It went home.";
   if (lost.length === 1) return won ? `${best}% left, then down!` : `${best}% left.`;
   return won ? `${cap(lost.length)} wipes, then down!` : `${cap(lost.length)} wipes. Best: ${best}% left.`;
 }
@@ -66,6 +74,7 @@ export function bossNote(attempts: Attempt[]): string {
 /** The line in the list of runs. */
 export function oneLiner(run: Run): string {
   const w = wipes(run);
+  if (run.live) return "Happening now.";
   if (!run.finished) return "Not finished.";
   if (!run.deaths.length) return "Nobody died.";
   return w ? `${cap(w)} ${plural(w, "wipe")}, then done.` : "No wipes.";

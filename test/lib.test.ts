@@ -1,67 +1,116 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { bare, BadStream, RunBuilder, type Event } from "../src/lib/build.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
-import { BadRecording, markedLines, readRecording } from "../src/lib/read.ts";
-import { clock, compareTables, killers, labels, remark, verdict, wipes } from "../src/lib/words.ts";
-import { MADE, record } from "../src/server/sample.ts";
+import { ago, anonymous, grow, more, runAt } from "../src/lib/play.ts";
+import { roster, stats } from "../src/lib/stats.ts";
+import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
+import type { Run } from "../src/lib/types.ts";
+import { readBatch } from "../src/server/check.ts";
+import { MADE, stream } from "../src/server/sample.ts";
 
-const NOW = Date.UTC(2026, 11, 30), text = record(MADE[0], NOW), run = readRecording(text), lines = text.trimEnd().split("\n");
-const head = ["0|100|RUN|1|Realm|Somewhere|1767000000000", "1|100|PLAYER|0|Warrior|Tank|1|Me", "2|100|PLAYER|1|Medic|Healer|0", "3|100|BOSS|7|Big One"];
-const make = (...rest: string[]) => [...head, ...rest].join("\n");
-const refuses = (t: string, why: RegExp) => assert.throws(() => readRecording(t), (e) => e instanceof BadRecording && why.test(e.message));
+const NOW = Date.UTC(2026, 11, 30), from = { realm: "Test", project: "Test" };
+const build = (events: Event[]) => { const b = new RunBuilder(from); for (const e of events) b.push(e); return b; };
+const made = (i = 0) => build(stream(MADE[i], NOW)).run();
+const START: Event[] = [
+  { t: 0, e: "run", place: { world: 382, name: "Stormtalon's Lair" }, started: "2026-12-30T20:00:00Z", version: "1", difficulty: "normal", sends: ["hit", "heal", "health"] },
+  { t: 0, e: "player", id: "p1", class: "warrior", role: "tank", who: "who-number-1", name: "Huck" }, { t: 0, e: "player", id: "p2", class: "medic" },
+  { t: 0, e: "unit", id: "u1", name: "Aethros", boss: true }, { t: 0, e: "ability", id: 7, name: "Tornado" }, { t: 0, e: "ability", id: 8, name: "Mend" },
+];
+const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
 
-test("a whole run is read back exactly as it happened", () => {
-  assert.equal(clock(run.length), "27:42");
-  assert.equal(run.deaths.length, 15);
-  assert.deepEqual(run.attempts.map((a) => [a.boss, a.no, a.won, a.left, clock(a.length)]), [
-    ["Blade-Wind the Invoker", 1, false, 41, "2:11"], ["Blade-Wind the Invoker", 2, true, 0, "3:48"], ["Aethros", 1, true, 0, "4:36"], ["Stormtalon", 1, false, 58, "2:01"], ["Stormtalon", 2, true, 0, "4:49"]]);
-  assert.deepEqual(killers(run).map((k) => [k.by, k.n]), [["Blade-Wind the Invoker", 6], ["Stormtalon", 6], ["Aethros", 2], ["The ground", 1]]);
-  assert.deepEqual(verdict(run), ["Two wipes, three bosses down.", "Look out for Thunder Cross and Static Wave: four deaths each."]);
-  assert.equal(remark(run, 0), "41% left. Thunder Cross: three deaths. You were the last one standing.");
-  assert.equal(run.deaths.find((d) => d.by === "The ground")?.cause, "Fell 61 meters");
-  assert.equal(wipes(run), 2);
-});
-test("damage adds up to the health the boss lost", () => {
-  const lost = 310_000 * 0.59, got = run.attempts[0].damage.reduce((a, b) => a + b);
-  assert.ok(Math.abs(got / lost - 1) < 0.05, `${got} of ${lost}`);
-});
-test("names: only the player's own, everyone else by class", () => {
-  assert.deepEqual(labels(run), ["Huck Ironside", "Medic", "Spellslinger", "Stalker", "Esper"]);
-  assert.deepEqual(labels({ ...run, players: [{ cls: "Medic", role: "Healer", self: true }, { cls: "Medic", role: "Damage", self: false }] }), ["Medic 1", "Medic 2"]);
-  refuses(make().replace("Healer|0", "Healer|0|Somebody Else"), /Another player's name/);
-});
-test("the cause of a death is the last hit before it, or not known", () => {
-  const r = readRecording(make("4|1000|HP|100,100", "5|2000|HIT|0|Big One|Slam|50", "6|3000|HIT|0|Big One|Bite|50", "7|3100|DEAD|0", "8|30000|HIT|1|Big One|Slam|5", "9|45000|DEAD|1", "10|46000|DEAD|0", "11|46300|HIT|0|Small One|Late Hit|9", "12|50000|HP|0,0", "13|50000|END|0"));
-  assert.deepEqual(r.deaths.map((d) => [d.cause, d.by, d.attempt]), [["Bite", "Big One", -1], ["Not known", "Not known", -1], ["Late Hit", "Small One", -1]]);
-  assert.equal(r.finished, false);
-});
-test("a player who joins late still gets totals", () => {
-  const r = readRecording(make("4|1000|HP|100,100", "5|2000|PULL|7", "6|2500|PLAYER|2|Esper|Damage|0", "7|3000|DMG|2|7|40", "8|4000|OVER|7|1|0", "9|5000|HP|90,90,90", "10|6000|END|1"));
-  assert.deepEqual(r.attempts[0].damage, [0, 0, 40]); assert.deepEqual(r.attempts[0].healing, [0, 0, 0]);
-});
-test("broken or hostile recordings are refused with a reason", () => {
-  const ok = ["4|1000|HP|100,100", "5|2000|HP|100,100", "6|3000|END|1"];
-  assert.ok(readRecording(make(...ok)));
-  refuses("", /empty/); refuses("hello", /line number/); refuses(lines.slice(0, -1).join("\n"), /before the end/);
-  refuses([...lines.slice(0, 50), ...lines.slice(51)].join("\n"), /missing/);
-  refuses(make("4|50|HP|100,100"), /backward/); refuses(make("4|1000|HP|100"), /missing for a player/); refuses(make("4|1000|HP|100,101"), /health/);
-  refuses(make("4|1000|DEAD|5"), /no such player/); refuses(make("4|1000|PULL|8"), /no such boss/); refuses(make("4|1000|CHAT|hello"), /isn't known/);
-  refuses(make(...ok, "7|3000|DEAD|0"), /follows the end/); refuses(make("4|1000|PULL|7", "5|2000|PULL|7"), /inside another/);
-  refuses(make(...ok).replace("Big One", "<script>alert(1)</script>"), /boss/); refuses(make(...ok).replace("|Me", "|<b>Me</b>"), /name/);
-  refuses(make("4|1000|HP|1e2,100"), /health/); refuses(make("4|1000|DMG|0|7|-5"), /damage/); refuses(make("4|99999999999|HP|1,1"), /six hours/);
-});
-test("only the addon's own lines leave the chat file", () => {
-  const chat = ["[12/30/2026 8:12:11 PM]Combat.(24, 0) <-: ~FC1~|0|100|RUN|1|R|P|1", "[12/30/2026 8:12:12 PM]Say.(0, 0) <-: my password is hunter2", "[12/30/2026 8:12:13 PM]Say.(0, 0) <-: ~FC1~|1|100|END|1", "[12/30/2026 8:12:14 PM]Combat.(24, 0) <-: You said ~FC1~|1|100|END|1", "~FC1~|1|100|END|1"];
-  assert.deepEqual(markedLines(chat.join("\r\n")), ["0|100|RUN|1|R|P|1"]);
-});
-test("every sample draws at every width, without a broken number", () => {
+test("made-up runs follow the published definition, and add up", () => {
   for (const m of MADE) {
-    const r = readRecording(record(m, NOW));
-    for (const w of [320, 374, 560, 700, 899, 900, 1214]) for (const svg of [graph(r, w, { selected: 0 }), graph(r, w, { plain: true, span: 4000, height: 170 }), ...(hasMap(r) ? [map(r, w, { selected: 1, link: (i) => `?a=${i}` })] : [])]) assert.doesNotMatch(svg, /NaN|undefined|Infinity/);
+    const events = stream(m, NOW);
+    assert.equal(readBatch(events.map((e) => JSON.stringify(e)).join("\n")).length, events.length);
+    const r = build(events).run();
+    assert.equal(r.attempts.length, m.fights.length); assert.equal(r.players.length, m.group.length); assert.equal(r.finished, m.finished !== false); assert.ok(!r.live);
+    assert.equal(r.deaths.length, m.fights.reduce((n, f) => n + f.dead.length, m.falls?.length ?? 0));
+    r.attempts.forEach((a, i) => { assert.equal(a.won, m.fights[i].left === 0); assert.equal(a.left, m.fights[i].left); assert.ok(a.damage.every((n) => n >= 0)); });
+    // The totals are the sum of the ability lists.
+    for (const a of r.attempts) for (const p of r.players.keys()) {
+      assert.equal(a.damage[p], sum(a.detail!.did.filter((u) => u.player === p && !u.heal).map((u) => u.total)));
+      assert.equal(a.healing[p], sum(a.detail!.did.filter((u) => u.player === p && u.heal).map((u) => u.total)));
+      assert.equal(a.taken[p], sum(a.detail!.took.filter((u) => u.player === p).map((u) => u.total)));
+    }
   }
-  assert.equal(hasMap(readRecording(record(MADE[4], NOW))), false);
 });
-test("comparing a run with itself finds no difference", () => {
-  assert.ok(compareTables(run, run).flatMap((t) => t.rows).every((r) => r.diff === "Same" && r.better === 0));
+
+test("what a stream turns into", () => {
+  const b = build([...START, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 2000, e: "hit", from: "p1", to: "u1", ability: 7, n: 100, crit: true }, { t: 2000, e: "hit", from: "u1", to: "p2", ability: 7, n: 40, shield: 9 },
+    { t: 2500, e: "heal", from: "p2", to: "p1", ability: 8, n: 30, over: 5 }, { t: 3000, e: "health", of: { p1: 50, p2: 100, u1: 70.4 } }]);
+  let r = b.run();
+  assert.equal(r.live, true); assert.equal(r.attempts[0].going, true); assert.equal(r.attempts[0].left, 71, "a boss isn't down before it's down");
+  assert.deepEqual([r.attempts[0].damage, r.attempts[0].healing, r.attempts[0].taken], [[100, 0], [0, 30], [0, 40]]);
+  assert.match(verdict(r).join(" "), /Fighting now: 71% left/);
+  b.push({ t: 4000, e: "death", id: "p2" });
+  r = b.run(); assert.deepEqual([r.deaths[0].cause, r.deaths[0].by], ["Tornado", "Aethros"], "the last hit is the cause when nobody says");
+  const early = r; b.push({ t: 5000, e: "over", fight: 1, result: "won", left: 0 }); assert.equal(early.attempts[0].going, true, "a copy stays as it was");
+  b.push({ t: 40_000, e: "death", id: "p1" }); assert.equal(b.run().deaths[1].by, "Not known");
+  b.push({ t: 41_000, e: "death", id: "p1", fall: true }); assert.equal(b.run().deaths[2].by, "The ground");
+  b.push({ t: 42_000, e: "x_new", whatever: 1 }); b.push({ t: 50_000, e: "end", finished: true }); assert.equal(b.over, true);
+  assert.throws(() => b.push({ t: 51_000, e: "beat" }), BadStream);
+});
+
+test("streams that make no sense are turned away", () => {
+  const bad = (...e: Event[]) => assert.throws(() => build([...START, ...e]), BadStream, JSON.stringify(e));
+  bad({ t: 5, e: "beat" }, { t: 4, e: "beat" }); bad(START[0]); bad({ t: 1, e: "death", id: "p9" }); bad({ t: 1, e: "hit", from: "p1", to: "u1", ability: 99, n: 1 });
+  bad({ t: 1, e: "hit", from: "zz", to: "p1", n: 1 }); bad({ t: 1, e: "over", fight: 3, result: "won", left: 0 }); bad({ t: 1, e: "pull", fight: 1, name: "A", units: ["u1"] }, { t: 2, e: "end", finished: true });
+  bad({ t: 1, e: "player", id: "p3", class: "esper", guild: "g7" }); bad({ t: 1, e: "unit", id: "p1", name: "X" });
+  assert.throws(() => build([START[1]]), BadStream); assert.throws(() => build([START[0]]).run(), BadStream);
+  assert.throws(() => readBatch('{"t":0,"e":"beat"}\nnope'), (e: BadStream) => e.line === 2); assert.throws(() => readBatch('{"t":-1,"e":"beat"}'), BadStream);
+});
+
+test("a broken-off stream ends where it was, without counting as a wipe", () => {
+  const b = build([...START, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 9000, e: "beat" }]); b.cut();
+  const r = b.run(); assert.ok(!r.live && r.missing && !r.finished && !r.attempts[0].going); assert.equal(wipes(r), 0); assert.equal(oneLiner(r), "Not finished."); assert.equal(r.attempts[0].length, 8);
+});
+
+test("a live page ends up with the same run as a page opened later", () => {
+  const events = stream(MADE[1], NOW), b = new RunBuilder(from);
+  let page: Run | undefined, seen = 0;
+  events.forEach((e, i) => { b.push(e); if (i > 40 && i % 700 === 0) { const r = bare(b.run()); page = page ? grow(page, more(r, seen)) : r; seen = r.health.length; } });
+  const end = bare(b.run()), last = JSON.parse(JSON.stringify(grow(page!, more(end, seen))));
+  assert.deepEqual(last, JSON.parse(JSON.stringify(end)));
+});
+
+test("every moment of every run can be drawn at every width", () => {
+  for (const m of MADE) {
+    const full = build(stream(m, NOW)).run();
+    for (const t of [0, 60, 300, 500, 800, 1200, 1400, 1e9]) for (const w of [330, 390, 560, 728, 899, 1160]) {
+      const r = runAt(full, t), svg = (hasMap(r) ? map(r, w, { selected: r.attempts.length - 1, link: () => "#" }) : "") + (r.health.length > 1 ? graph(r, w, { span: 2400 }) + graph(r, w, { plain: true, span: 3000 }) : "");
+      assert.doesNotMatch(svg, /NaN|undefined|Infinity|null/, `${m.place} at ${t}, ${w} wide`);
+      verdict(r); r.attempts.forEach((_, i) => assert.doesNotMatch(remark(r, i), /undefined|null|NaN/));
+    }
+  }
+});
+
+test("a replay never knows more than its moment, and nobody can be recognized in it", () => {
+  const full = made(0), half = runAt(full, 500);
+  assert.equal(half.attempts.length, 2); assert.equal(half.attempts[1].going, true); assert.equal(half.attempts[1].won, false); assert.ok(half.attempts[1].left! > 0); assert.ok(half.deaths.every((d) => d.t <= 500)); assert.equal(runAt(full, 9999), full);
+  const a = anonymous(full), text = JSON.stringify(a);
+  for (const p of full.players) assert.ok(!text.includes(p.name!)); assert.doesNotMatch(text, /Paper Tigers|sample-/); assert.equal(a.startedAt, 0);
+  assert.equal(new Set(a.players.map((p) => p.name)).size, 5); assert.ok(a.attempts.every((x) => !x.detail));
+  // The players change places, and their numbers go with them.
+  for (const [i, p] of a.players.entries()) { const j = full.players.findIndex((q) => q.cls === p.cls); assert.equal(a.attempts[0].damage[i], full.attempts[0].damage[j]); assert.equal(a.deaths.filter((d) => d.player === i).length, full.deaths.filter((d) => d.player === j).length); }
+  assert.deepEqual([0.5, 1, 5, 7, 20, 40, 400].map((d) => ago(NOW - d * 86_400_000, NOW)), ["today", "a day ago", "5 days ago", "a week ago", "2 weeks ago", "a month ago", "a year ago"]);
+});
+
+test("a player who says no is only a class", () => {
+  const b = build(stream(MADE[0], NOW)); b.forget("sample-huck-ironside");
+  const r = b.run(); assert.deepEqual(r.players[0], { cls: "Warrior", role: "Tank" }); assert.doesNotMatch(JSON.stringify([r, b.whos()]), /Huck|huck/); assert.match(JSON.stringify(r), /Marla/);
+});
+
+test("player and guild numbers", () => {
+  const runs = [0, 1, 2].map(made), s = stats(runs.map((run) => ({ run, me: 0 })));
+  assert.equal(s.runs, 3); assert.equal(s.finished, 3); assert.equal(s.bosses, 9); assert.equal(s.deaths, runs.reduce((n, r) => n + r.deaths.filter((d) => d.player === 0).length, 0));
+  assert.ok(s.records.some((r) => r.what === "Fastest run" && r.value === "27:42")); assert.ok(s.moments.some((m) => /last one standing/.test(m)));
+  assert.deepEqual(roster(runs, "Paper Tigers").map((m) => m.runs), [3, 3, 3, 3, 3]); assert.equal(stats([]).runs, 0);
+  assert.equal(stats(runs.map((run) => ({ run, me: -1 }))).moments.length, 0, "no jokes about anyone on a guild's page");
+});
+
+test("what the page says is what happened", () => {
+  const r = made(0); assert.deepEqual([wipes(r), wins(r)], [2, 3]); assert.equal(oneLiner(r), "Two wipes, then done.");
+  assert.equal(bossNote(r.attempts.filter((a) => a.boss === "Aethros")), "First try!"); assert.equal(remark(r, 0), "41% left. Thunder Cross: three deaths. Last one standing: Huck Ironside."); assert.equal(compareTables(r, made(1))[0].rows[0].diff, "−6:28");
 });

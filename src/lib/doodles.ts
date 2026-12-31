@@ -45,9 +45,9 @@ const levelOf = (left: number) => 54 - (left / 100) * 122;
 export const struck = stroke("M-60 54Q0-6 64-62M-56-58Q8 0 60 52", BLUE, 6, 'opacity="0.85"');
 
 /** The big one beside an attempt: shaded in by the health it had left, or crossed out. */
-export function bossPanel(name: string, won: boolean, left: number): string {
-  const y = levelOf(left);
-  return `<svg class="big" viewBox="-80 -84 160 152" role="img" aria-label="${esc(name)}, ${won ? "defeated" : left + "% health left"}">${boss(name, left)}${won ? struck : stroke(`M-74 ${f1(y + 1)}Q0 ${f1(y - 3)} 74 ${f1(y)}`, PEN, 2.6, 'stroke-dasharray="7 6"')}</svg>`;
+export function bossPanel(name: string, won: boolean, known: number | null): string {
+  const left = known ?? 100, y = levelOf(left);
+  return `<svg class="big" viewBox="-80 -84 160 152" role="img" aria-label="${esc(name)}, ${won ? "defeated" : known === null ? "health not known" : left + "% health left"}">${boss(name, left)}${won ? struck : stroke(`M-74 ${f1(y + 1)}Q0 ${f1(y - 3)} 74 ${f1(y)}`, PEN, 2.6, 'stroke-dasharray="7 6"')}</svg>`;
 }
 export const bossSmall = (name: string): string =>
   name === "The ground" ? `<svg class="wx" width="88" height="52" viewBox="-64 -42 128 74" aria-hidden="true">${boss(name)}</svg>` : `<svg class="wx" width="88" height="82" viewBox="-72 -78 144 138" aria-hidden="true">${boss(name)}</svg>`;
@@ -64,7 +64,7 @@ const GEAR: Record<string, string> = {
 /** On their back when they died, a question mark where the name isn't known. */
 export function figure(p: Player, dead: boolean, seed: number, width = 70): string {
   const body = `<path d="M-15-56C-16-79 16-79 15-56Z" fill="${BLUE}" fill-opacity="0.2"/>${stroke("M-19-55C-8-58 8-58 19-55M-15-56C-16-79 16-79 15-56M-10-54C-10-41 10-41 10-54M0-44L0-20M0-38L-10-36M0-38L10-36M0-20L-10 0L-16 0M0-20L10 0L16 0" + GEAR[p.cls], BLUE, 2.8)}${p.cls === "Medic" ? stroke("M0-73L0-62M-5.5-67.5L5.5-67.5", RED, 3) : ""}`;
-  const face = !p.name && !p.self ? `<text x="0" y="-45" text-anchor="middle" ${hand} font-size="15" fill="${BLUE}">?</text>` : dead ? cross(-4, -50, 2, seed, BLUE, 1.7) + cross(4, -50, 2, seed + 4, BLUE, 1.7) : stroke("M-4-51V-50M4-51V-50M-4-46Q0-44 4-46", BLUE, 2);
+  const face = !p.name ? `<text x="0" y="-45" text-anchor="middle" ${hand} font-size="15" fill="${BLUE}">?</text>` : dead ? cross(-4, -50, 2, seed, BLUE, 1.7) + cross(4, -50, 2, seed + 4, BLUE, 1.7) : stroke("M-4-51V-50M4-51V-50M-4-46Q0-44 4-46", BLUE, 2);
   return `<svg class="wx" width="${width}" height="${f1(width * (dead ? 0.62 : 0.94))}" viewBox="${dead ? "-48 -52 96 60" : "-48 -82 96 90"}" role="img" aria-label="${dead ? "Died" : "Survived"}">${dead ? `<g transform="translate(-34 -7) rotate(90) scale(.86)">${body}${face}</g>${cross(34, -36, 7, seed + 1)}` : body + face}</svg>`;
 }
 

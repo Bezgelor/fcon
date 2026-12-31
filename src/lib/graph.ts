@@ -11,6 +11,11 @@ export interface GraphOptions {
   selected?: number;
 }
 
+/** Whether there's anything to draw. Some servers don't record health. */
+export const hasGraph = (run: Run): boolean => run.health.length > 1;
+/** While a run is live, the paper is longer than the run, and it only gets longer every five minutes. */
+export const liveSpan = (run: Run): number => Math.max(300, Math.ceil((run.length + 20) / 300) * 300);
+
 /** The group's health over the run, drawn in pencil. Works for every run, with or without a map. */
 export function graph(run: Run, w: number, o: GraphOptions = {}): string {
   const narrow = w < 560, pad = narrow ? 14 : 28, H = o.height ?? (narrow ? 210 : 265), span = o.span ?? run.length;
@@ -39,11 +44,12 @@ export function graph(run: Run, w: number, o: GraphOptions = {}): string {
     out.push(`<text x="${f1(start + 10)}" y="${f1(y(v))}" ${hand} font-size="21" fill="${INK}" stroke="${PAPER}" stroke-width="5" paint-order="stroke">${t}</text>`);
 
   // The scale: about one mark every 80 pixels.
-  out.push(stroke(shaky([[start, y0], [start + (end - start) / 3, y0 + 1], [start + ((end - start) * 2) / 3, y0 - 1], [end, y0]], 3, 2), INK, 2.6));
   const step = [60, 120, 300, 600, 1200, 1800, 3600].find((s) => x(s) - start > (narrow ? 90 : 110)) ?? 3600;
   let mark = 0;
-  for (let t = 0; t <= run.length; t += step) { mark = x(t); out.push(stroke(`M${f1(mark)} ${y0 - 3}L${f1(mark + (g() - 0.5) * 3)} ${y0 + 6}`, INK, 2.4), `<text x="${f1(mark + (t ? 0 : 2))}" y="${H - 6}" text-anchor="middle" ${hand} font-size="22" fill="${INK}">${t / 60}</text>`); }
-  if (end - mark > 95) out.push(`<text x="${f1(end)}" y="${H - 6}" text-anchor="end" ${hand} font-size="22" fill="${INK}">minutes</text>`);
+  const far = o.span && !o.plain ? span : run.length, stop = x(far);
+  out.push(stroke(shaky([[start, y0], [start + (stop - start) / 3, y0 + 1], [start + ((stop - start) * 2) / 3, y0 - 1], [stop, y0]], 3, 2), INK, 2.6));
+  for (let t = 0; t <= far; t += step) { mark = x(t); out.push(stroke(`M${f1(mark)} ${y0 - 3}L${f1(mark + (g() - 0.5) * 3)} ${y0 + 6}`, INK, 2.4), `<text x="${f1(mark + (t ? 0 : 2))}" y="${H - 6}" text-anchor="middle" ${hand} font-size="22" fill="${INK}">${t / 60}</text>`); }
+  if (stop - mark > 95) out.push(`<text x="${f1(stop)}" y="${H - 6}" text-anchor="end" ${hand} font-size="22" fill="${INK}">minutes</text>`);
 
   // Notes sit low beside their wipe, or high when the last one is in the way. If both spots are taken, the number is left to the tabs below.
   let lastBadge = -99, lowEnd = -999, highEnd = -999;
@@ -53,7 +59,7 @@ export function graph(run: Run, w: number, o: GraphOptions = {}): string {
       out.push(stroke(`M${f1(s)} 40Q${f1(s)} 31 ${f1(s + 6)} 31L${f1(Math.max(s + 6, e - 6))} 32Q${f1(e)} 32 ${f1(e)} 40`, INK, 2.2));
       if (mid - lastBadge > 32) { over.push(badge(mid, narrow ? 18 : 20, String(i + 1), o.selected === i)); lastBadge = mid; }
     }
-    if (a.won) return;
+    if (a.won || a.going || a.left === null) return;
     out.push(loop(e - 3, y(12), narrow ? 14 : 25, narrow ? 22 : 33));
     if (narrow && o.plain) return;
     const X = e + (narrow ? 14 : 29), brief = narrow || w - X < 175 || (o.plain && w < 900), wide = brief ? 80 : 165, high = X < lowEnd;
@@ -68,9 +74,11 @@ export function graph(run: Run, w: number, o: GraphOptions = {}): string {
   });
 
   // Invisible strips that show the value under the pointer.
-  let probe = "";
+  let probe = "", at = 0;
   for (let X = start; X < end; X += 8) {
-    const t = ((X - start) / (end - start)) * run.length, p = run.health[Math.min(run.health.length - 1, Math.round((t / run.length) * (run.health.length - 1)))];
+    const t = ((X - start) / (end - start)) * run.length;
+    while (at + 1 < run.health.length && run.health[at + 1].t <= t) at++;
+    const p = run.health[at];
     probe += `<g class="hit" ${tip(`${clock(p.t)}  Group health ${Math.round(p.h)}%`)}><rect x="${f1(X)}" y="${top}" width="8" height="${y0 - top}" fill="transparent"/><line x1="${f1(X)}" x2="${f1(X)}" y1="${top}" y2="${y0}"/></g>`;
   }
   return `<svg width="${w}" height="${H}" role="img" aria-label="${esc(`Group health over ${clock(run.length)}, with ${run.deaths.length} deaths.`)}"><g filter="url(#wax2)">${out.join("")}</g>${probe}<g filter="url(#wax2)">${over.join("")}</g></svg>`;

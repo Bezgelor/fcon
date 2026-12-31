@@ -2,28 +2,27 @@ import { createHash, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { gunzipSync, gzipSync } from "node:zlib";
 import pg from "pg";
-import { readRecording } from "../lib/read.ts";
+import type { RunBuilder } from "../lib/build.ts";
 import type { Run } from "../lib/types.ts";
 
-export interface User { id: string; label: string }
-export interface Stored { id: string; mine: boolean; sample: boolean; listed: boolean; project: string | null; version: string | null; realm: string; run: Run }
+export interface Server { id: string; realm: string; project: string }
+export interface Row { id: string; server_id: string; key: string; address: string; public: boolean; state: "live" | "over" | "cut"; next: number; realm: string; project: string; sample: boolean; run: Run | null }
+export interface Found extends Row { slot?: number }
 
-const sha = (s: string | Buffer) => createHash("sha256").update(s).digest();
-const secret = () => randomBytes(24).toString("base64url");
-/** Run addresses are the only lock on an unlisted run, so they're long enough not to be guessed. */
-const runId = () => randomBytes(9).toString("base64url").replace(/[-_]/g, "x");
-export const KEEP_DAYS = 90, SESSION_DAYS = 30;
+const sha = (s: string) => createHash("sha256").update(s).digest();
+/** 128 random bits. An address is the only lock on its page. */
+const newAddress = () => randomBytes(16).toString("base64url");
+export const KEEP_DAYS = 90, REPLAY_DAYS = 3, KEEP_SAMPLES = 16;
+const ROW = "SELECT r.id, r.server_id, r.key, r.address, r.public, r.state, r.next, s.realm, s.project, s.sample, r.run FROM runs r JOIN servers s ON s.id = r.server_id";
 
 export class Store {
   readonly pool: pg.Pool;
   constructor(url: string) { this.pool = new pg.Pool({ connectionString: url, max: 10 }); this.pool.on("error", (e) => console.error("database:", e.message)); }
   close() { return this.pool.end(); }
 
-  /** Applies new files from migrations/, each once, in order. Two servers starting together wait for each other. */
+  /** Applies new files from migrations/, each once, in order. Two starting together wait for each other. */
   async migrate(folder: URL): Promise<void> {
-    const c = await this.pool.connect();
-    try {
-      await c.query("BEGIN");
+    await this.all(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(7126001)");
       await c.query("CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())");
       const done = new Set((await c.query("SELECT name FROM migrations")).rows.map((r) => r.name));
@@ -32,98 +31,107 @@ export class Store {
         await c.query(await readFile(new URL(name, folder), "utf8"));
         await c.query("INSERT INTO migrations (name) VALUES ($1)", [name]);
       }
-      await c.query("COMMIT");
-    } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+    });
+  }
+  /** Everything or nothing. */
+  private async all<T>(work: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+    const c = await this.pool.connect();
+    try { await c.query("BEGIN"); const r = await work(c); await c.query("COMMIT"); return r; } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
   }
 
-  async signIn(provider: string, subject: string, label: string): Promise<{ user: User; token: string }> {
-    const user = (await this.pool.query("INSERT INTO users (provider, subject, label) VALUES ($1, $2, $3) ON CONFLICT (provider, subject) DO UPDATE SET label = excluded.label RETURNING id, label", [provider, subject, label.slice(0, 60)])).rows[0];
-    const token = secret();
-    await this.pool.query("INSERT INTO sessions (hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))", [sha(token), user.id, SESSION_DAYS]);
-    return { user, token };
-  }
-  async userOf(token: string): Promise<User | undefined> {
-    return (await this.pool.query("SELECT u.id, u.label FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.hash = $1 AND s.expires_at > now()", [sha(token)])).rows[0];
-  }
-  async signOut(token: string) { await this.pool.query("DELETE FROM sessions WHERE hash = $1", [sha(token)]); }
-
-  /** One key for each player. A new one replaces the old one. Only its hash is kept. */
-  async newKey(user: string): Promise<string> {
-    const key = "fcon_" + secret();
-    await this.pool.query("WITH gone AS (DELETE FROM upload_keys WHERE user_id = $1) INSERT INTO upload_keys (user_id, hash) VALUES ($1, $2)", [user, sha(key)]);
+  /** A key for a server. For a realm that's already here it's a new key, and the old one stops working. */
+  async addServer(realm: string, project: string, sample = false, key = "fcon_" + randomBytes(24).toString("base64url")): Promise<string> {
+    await this.pool.query("INSERT INTO servers (realm, project, hash, sample) VALUES ($1, $2, $3, $4) ON CONFLICT (realm) DO UPDATE SET project = excluded.project, hash = excluded.hash, sample = excluded.sample", [realm, project, sha(key), sample]);
     return key;
   }
-  async userOfKey(key: string): Promise<User | undefined> {
-    return (await this.pool.query("UPDATE upload_keys k SET used_at = now() FROM users u WHERE k.hash = $1 AND u.id = k.user_id RETURNING u.id, u.label", [sha(key)])).rows[0];
+  async serverOf(key: string): Promise<Server | undefined> {
+    return (await this.pool.query("UPDATE servers SET used_at = now() WHERE hash = $1 AND (used_at IS NULL OR used_at < now() - interval '1 minute') RETURNING id, realm, project", [sha(key)])).rows[0]
+      ?? (await this.pool.query("SELECT id, realm, project FROM servers WHERE hash = $1", [sha(key)])).rows[0];
   }
-  async hasKey(user: string): Promise<boolean> { return !!(await this.pool.query("SELECT 1 FROM upload_keys WHERE user_id = $1", [user])).rowCount; }
 
-  /** Reads and keeps a recording. Without `showName`, the player's own name is cut out before anything is stored. */
-  async addRun(owner: string | null, text: string, o: { listed: boolean; showName: boolean }): Promise<{ id: string; again: boolean }> {
-    if (!o.showName) text = text.replace(/^(\d+\|\d+\|PLAYER\|\d+\|\w+\|\w+\|1)\|.*$/m, "$1");
-    const run = readRecording(text), digest = sha(text), at = new Date(run.startedAt), id = runId();
-    const c = await this.pool.connect();
-    try {
-      await c.query("BEGIN");
-      const ver = (await c.query("SELECT project, version FROM realm_versions WHERE realm = $1 AND from_at <= $2 AND (to_at IS NULL OR to_at > $2) ORDER BY from_at DESC LIMIT 1", [run.realm, at])).rows[0];
-      const made = await c.query("INSERT INTO runs (id, user_id, sample, listed, place, players, realm, project, version, started_at, digest, run) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING",
-        [id, owner, owner === null, o.listed, run.place, run.players.length, run.realm, ver?.project ?? null, ver?.version ?? null, at, digest, JSON.stringify(run)]);
-      if (!made.rowCount) {
-        await c.query("ROLLBACK");
-        return { id: (await this.pool.query("SELECT id FROM runs WHERE user_id IS NOT DISTINCT FROM $1 AND digest = $2", [owner, digest])).rows[0].id, again: true };
+  /* ---------- the stream ---------- */
+  async byKey(server: string, key: string): Promise<Row | undefined> { return (await this.pool.query(`${ROW} WHERE r.server_id = $1 AND r.key = $2`, [server, key])).rows[0]; }
+  async batches(run: string): Promise<string[]> { return (await this.pool.query("SELECT body FROM batches WHERE run_id = $1 ORDER BY n", [run])).rows.map((r) => gunzipSync(r.body).toString()); }
+
+  /** Keeps a batch, and with the first one the run. `who` is set when the players changed. */
+  async keep(server: string, key: string, n: number, text: string, b: RunBuilder, who: boolean): Promise<{ id: string; address: string }> {
+    const run = b.run();
+    return this.all(async (c) => {
+      if (n === 0) await c.query("INSERT INTO runs (server_id, key, address, place, players, version, difficulty, started_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [server, key, newAddress(), run.place, run.players.length, run.version, run.difficulty, new Date(run.startedAt)]);
+      const { id, address } = (await c.query("UPDATE runs SET next = $3, last_at = now(), players = $4, public = coalesce($5, public), state = $6, run = $7 WHERE server_id = $1 AND key = $2 RETURNING id, address",
+        [server, key, n + 1, run.players.length, b.isPublic ?? null, b.over ? "over" : "live", b.over ? JSON.stringify(run) : null])).rows[0];
+      b.isPublic = undefined;
+      await c.query("INSERT INTO batches (run_id, n, body) VALUES ($1, $2, $3)", [id, n, gzipSync(text)]);
+      if (who) await this.who(c, server, id, b);
+      return { id, address };
+    });
+  }
+  private async who(c: pg.PoolClient, server: string, run: string, b: RunBuilder): Promise<void> {
+    const all = b.whos(), names = b.guildNames(), count = new Map<string, number>();
+    for (const p of all) {
+      if (p.guild) count.set(p.guild, (count.get(p.guild) ?? 0) + 1);
+      if (p.who) await c.query("INSERT INTO run_people (run_id, slot, person_id) VALUES ($1, $2, $3) ON CONFLICT (run_id, slot) DO UPDATE SET person_id = excluded.person_id", [run, p.slot, (await this.person(server, p.who, c)).id]);
+    }
+    await c.query("DELETE FROM run_guilds WHERE run_id = $1", [run]);
+    // It's a guild's run when more than half the group is from there.
+    for (const [who, n] of count) if (n * 2 > all.length) await c.query("INSERT INTO run_guilds (run_id, guild_id) VALUES ($1, $2)", [run, (await this.guild(server, who, names.get(who), c)).id]);
+  }
+  /** The server went quiet, or sent something broken. */
+  async closeRun(id: string, run: Run | null): Promise<void> {
+    if (run) await this.pool.query("UPDATE runs SET state = 'cut', run = $2 WHERE id = $1 AND state = 'live'", [id, JSON.stringify(run)]);
+    else await this.pool.query("DELETE FROM runs WHERE id = $1", [id]);
+  }
+  async quiet(minutes: number): Promise<Row[]> { return (await this.pool.query(`${ROW} WHERE r.state = 'live' AND r.last_at < now() - make_interval(mins => $1)`, [minutes])).rows; }
+
+  /* ---------- players and guilds ---------- */
+  async person(server: string, who: string, c: pg.Pool | pg.PoolClient = this.pool): Promise<{ id: string; address: string }> {
+    return (await c.query("INSERT INTO people (server_id, who, address) VALUES ($1, $2, $3) ON CONFLICT (server_id, who) DO UPDATE SET who = excluded.who RETURNING id, address", [server, who, newAddress()])).rows[0];
+  }
+  async guild(server: string, who: string, name?: string, c: pg.Pool | pg.PoolClient = this.pool): Promise<{ id: string; address: string }> {
+    return (await c.query("INSERT INTO guilds (server_id, who, name, address) VALUES ($1, $2, $3, $4) ON CONFLICT (server_id, who) DO UPDATE SET name = coalesce(excluded.name, guilds.name) RETURNING id, address", [server, who, name ?? null, newAddress()])).rows[0];
+  }
+  /** A player said no. Their page goes, and their name and id leave every run and every kept batch. */
+  async forget(server: string, who: string): Promise<void> {
+    await this.all(async (c) => {
+      const p = (await c.query("SELECT id FROM people WHERE server_id = $1 AND who = $2 FOR UPDATE", [server, who])).rows[0];
+      if (!p) return;
+      for (const { run_id, slots, run } of (await c.query("SELECT p.run_id, array_agg(p.slot) AS slots, (SELECT run FROM runs WHERE id = p.run_id) AS run FROM run_people p WHERE p.person_id = $1 GROUP BY p.run_id", [p.id])).rows) {
+        if (run) { for (const s of slots) { delete run.players[s].name; delete run.players[s].guild; } await c.query("UPDATE runs SET run = $2 WHERE id = $1", [run_id, JSON.stringify(run)]); }
+        for (const b of (await c.query("SELECT n, body FROM batches WHERE run_id = $1 ORDER BY n", [run_id])).rows) {
+          const text = gunzipSync(b.body).toString();
+          if (!text.includes(who)) continue;
+          const clean = text.split("\n").map((l) => { if (!l.includes(who)) return l; const e = JSON.parse(l); if (e.e === "player" && e.who === who) { delete e.who; delete e.name; delete e.guild; } return JSON.stringify(e); }).join("\n");
+          await c.query("UPDATE batches SET body = $3 WHERE run_id = $1 AND n = $2", [run_id, b.n, gzipSync(clean)]);
+        }
       }
-      await c.query("INSERT INTO recordings (run_id, body) VALUES ($1, $2)", [id, gzipSync(text)]);
-      await c.query("COMMIT");
-      return { id, again: false };
-    } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+      await c.query("DELETE FROM people WHERE id = $1", [p.id]);
+    });
   }
+  async setPublic(server: string, key: string, on: boolean): Promise<boolean> { return !!(await this.pool.query("UPDATE runs SET public = $3 WHERE server_id = $1 AND key = $2", [server, key, on])).rowCount; }
 
-  private static row = (viewer?: string) => (r: any): Stored => ({ id: r.id, mine: !!viewer && r.user_id === viewer, sample: r.sample, listed: r.listed, project: r.project, version: r.version, realm: r.realm, run: r.run });
-  async run(id: string, viewer?: string): Promise<Stored | undefined> {
-    return (await this.pool.query("SELECT * FROM runs WHERE id = $1", [id])).rows.map(Store.row(viewer))[0];
+  /* ---------- pages ---------- */
+  async at(address: string): Promise<Row | undefined> { return (await this.pool.query(`${ROW} WHERE r.address = $1`, [address])).rows[0]; }
+  async publicRuns(limit = 50): Promise<Row[]> { return (await this.pool.query(`${ROW} WHERE r.public ORDER BY r.started_at DESC LIMIT $1`, [limit])).rows; }
+  async publicLive(): Promise<Row[]> { return (await this.pool.query(`${ROW} WHERE r.public AND r.state = 'live' ORDER BY r.started_at`)).rows; }
+  async ofPerson(address: string): Promise<{ realm: string; runs: Found[] } | undefined> {
+    const p = (await this.pool.query("SELECT p.id, s.realm FROM people p JOIN servers s ON s.id = p.server_id WHERE p.address = $1", [address])).rows[0];
+    return p && { realm: p.realm, runs: (await this.pool.query(`SELECT DISTINCT ON (x.started_at, x.id) x.* FROM (${ROW.replace("r.run FROM", "r.run, r.started_at, q.slot FROM")} JOIN run_people q ON q.run_id = r.id WHERE q.person_id = $1) x ORDER BY x.started_at DESC, x.id, x.slot DESC LIMIT 100`, [p.id])).rows };
   }
-  /** The public list. `server` is "project version", or "?" for runs without a known version. */
-  async latest(server: string | undefined, viewer?: string): Promise<Stored[]> {
-    return (await this.pool.query("SELECT * FROM runs WHERE listed AND ($1::text IS NULL OR coalesce(project || ' ' || version, '?') = $1) ORDER BY started_at DESC LIMIT 50", [server ?? null])).rows.map(Store.row(viewer));
+  async ofGuild(address: string): Promise<{ realm: string; name: string | null; runs: Row[] } | undefined> {
+    const g = (await this.pool.query("SELECT g.id, g.name, s.realm FROM guilds g JOIN servers s ON s.id = g.server_id WHERE g.address = $1", [address])).rows[0];
+    return g && { realm: g.realm, name: g.name, runs: (await this.pool.query(`${ROW} JOIN run_guilds q ON q.run_id = r.id WHERE q.guild_id = $1 ORDER BY r.started_at DESC LIMIT 100`, [g.id])).rows };
   }
-  async servers(): Promise<string[]> {
-    return (await this.pool.query("SELECT DISTINCT coalesce(project || ' ' || version, '?') AS s FROM runs WHERE listed ORDER BY s DESC")).rows.map((r) => r.s);
+  /** Public runs that may stand beside this one: same server, version, place, difficulty, and group size. */
+  async alike(s: Row & { run: Run }): Promise<(Row & { run: Run })[]> {
+    return (await this.pool.query(`${ROW} WHERE r.public AND r.state <> 'live' AND r.server_id = $1 AND r.place = $2 AND r.players = $3 AND r.version = $4 AND r.difficulty = $5 AND r.id <> $6 ORDER BY r.started_at DESC LIMIT 12`, [s.server_id, s.run.place, s.run.players.length, s.run.version, s.run.difficulty, s.id])).rows;
   }
-  async mine(user: string): Promise<Stored[]> {
-    return (await this.pool.query("SELECT * FROM runs WHERE user_id = $1 ORDER BY started_at DESC LIMIT 200", [user])).rows.map(Store.row(user));
+  /** Any finished run that's a few days old, unless somebody in it said no. */
+  async forReplay(): Promise<Run | undefined> {
+    return (await this.pool.query("SELECT run FROM runs r WHERE NOT (SELECT sample FROM servers WHERE id = r.server_id) AND state = 'over' AND started_at < now() - make_interval(days => $1) AND (run->>'finished')::boolean AND jsonb_array_length(run->'attempts') > 0 AND (SELECT count(*) FROM run_people p WHERE p.run_id = r.id) = players ORDER BY random() LIMIT 1", [REPLAY_DAYS])).rows[0]?.run;
   }
-  /** Runs that may stand beside this one: same place, group size, server, and version. Listed ones and the viewer's own. */
-  async alike(s: Stored, viewer?: string): Promise<Stored[]> {
-    if (!s.version) return [];
-    return (await this.pool.query("SELECT * FROM runs WHERE place = $1 AND players = $2 AND project = $3 AND version = $4 AND id <> $5 AND (listed OR user_id = $6) ORDER BY started_at DESC LIMIT 12",
-      [s.run.place, s.run.players.length, s.project, s.version, s.id, viewer ?? null])).rows.map(Store.row(viewer));
-  }
-
-  /* Everything below only touches the player's own runs, and says whether it found one. */
-  async setListed(id: string, user: string, on: boolean) { return !!(await this.pool.query("UPDATE runs SET listed = $3 WHERE id = $1 AND user_id = $2", [id, user, on])).rowCount; }
-  async remove(id: string, user: string) { return !!(await this.pool.query("DELETE FROM runs WHERE id = $1 AND user_id = $2", [id, user])).rowCount; }
-  async removeAll(user: string) { return (await this.pool.query("DELETE FROM runs WHERE user_id = $1", [user])).rowCount ?? 0; }
-  /** Takes the player's name out of the page and out of the kept recording. */
-  async hideName(id: string, user: string): Promise<boolean> {
-    const c = await this.pool.connect();
-    try {
-      await c.query("BEGIN");
-      const r = (await c.query("SELECT r.run, k.body FROM runs r LEFT JOIN recordings k ON k.run_id = r.id WHERE r.id = $1 AND r.user_id = $2 FOR UPDATE OF r", [id, user])).rows[0];
-      if (r) {
-        for (const p of (r.run as Run).players) delete p.name;
-        const text = r.body && gunzipSync(r.body).toString().replace(/^(\d+\|\d+\|PLAYER\|\d+\|\w+\|\w+\|1)\|.*$/m, "$1");
-        await c.query("UPDATE runs SET run = $2 WHERE id = $1", [id, JSON.stringify(r.run)]);
-        if (text) await c.query("UPDATE recordings SET body = $2 WHERE run_id = $1", [id, gzipSync(text)]);
-      }
-      await c.query("COMMIT");
-      return !!r;
-    } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
-  }
-  async report(id: string, reason: string) { await this.pool.query("INSERT INTO reports (run_id, reason) VALUES ($1, $2)", [id, reason]); }
-
-  /** Old recordings and expired sessions. The results of a run stay. */
   async tidy(): Promise<void> {
-    await this.pool.query("DELETE FROM recordings WHERE created_at < now() - make_interval(days => $1)", [KEEP_DAYS]);
-    await this.pool.query("DELETE FROM sessions WHERE expires_at < now()");
+    // Of the made-up runs, only the newest stay.
+    await this.pool.query("DELETE FROM runs WHERE state <> 'live' AND id IN (SELECT r.id FROM runs r JOIN servers s ON s.id = r.server_id WHERE s.sample ORDER BY r.started_at DESC OFFSET $1)", [KEEP_SAMPLES]);
+    await this.pool.query("DELETE FROM batches b USING runs r WHERE r.id = b.run_id AND r.state <> 'live' AND b.created_at < now() - make_interval(days => $1)", [KEEP_DAYS]);
   }
 }

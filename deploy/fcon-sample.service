@@ -1,0 +1,31 @@
+# A pretend game server: one made-up run after another, at normal speed. For as long as no real server sends anything.
+[Unit]
+Description=FCON's made-up runs
+Wants=fcon.service
+After=fcon.service
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/fcon/sample.env
+WorkingDirectory=/opt/fcon/current
+ExecStart=/opt/fcon/node/bin/node dist/src/server/pretend.js --speed 1 --rest 300
+Restart=always
+RestartSec=30
+MemoryMax=192M
+CPUWeight=20
+TasksMax=32
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

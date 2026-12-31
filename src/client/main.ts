@@ -1,28 +1,33 @@
-import { graph } from "../lib/graph.ts";
+import { graph, hasGraph, liveSpan } from "../lib/graph.ts";
 import { map } from "../lib/map.ts";
 import { bar, ids, tally } from "../lib/pencil.ts";
+import { grow, runAt, type More } from "../lib/play.ts";
 import type { Run } from "../lib/types.ts";
+import { clock, verdict } from "../lib/words.ts";
 
 /* The server writes the page. This file only draws what depends on the width, and swaps pages without a jump. */
 ids.prefix = "c";
 const all = (q: string, r: ParentNode = document) => [...r.querySelectorAll<HTMLElement>(q)];
 const runOf = (id: string): Run => JSON.parse(document.getElementById(id)!.textContent!);
 
-function draw(): void {
-  const runs = new Map<string, Run>(), run = (id = "run") => runs.get(id) ?? runs.set(id, runOf(id)).get(id)!;
-  for (const el of all("[data-draw]")) {
+/** The run as it stands now, while it's live or played again. It replaces the one the page came with. */
+let current: Run | undefined, paper: number | undefined;
+
+function draw(only = "[data-draw]"): void {
+  const runs = new Map<string, Run>(current ? [["run", current]] : []), run = (id = "run") => runs.get(id) ?? runs.set(id, runOf(id)).get(id)!;
+  for (const el of all(only)) {
     const w = el.clientWidth, d = el.dataset;
     if (!w) continue;
     const selected = Number(d.selected ?? -1);
     if (d.draw === "map") el.innerHTML = map(run(d.run), w, { selected, link: d.link ? (i) => `?attempt=${i + 1}#attempts` : undefined });
-    else if (d.draw === "graph") el.innerHTML = graph(run(d.run), w, { selected, plain: !!d.plain, span: d.span ? Number(d.span) : undefined, height: d.plain ? 170 : undefined });
+    else if (d.draw === "graph") el.innerHTML = !hasGraph(run(d.run)) ? "" : graph(run(d.run), w, { selected, plain: !!d.plain, span: d.span ? Number(d.span) : d.run ? undefined : paper ?? (run().live ? liveSpan(run()) : undefined), height: d.plain ? 170 : undefined });
     else if (d.draw === "tally") el.innerHTML = tally(w, Number(d.n), d.color || "var(--foe)");
     else if (d.draw === "bar") { const narrow = !!d.unit && document.querySelector(".page")!.clientWidth <= 560; el.innerHTML = bar(w, Number(d.share), d.text! + (narrow ? " " + d.unit : ""), d.color || "var(--a)", Number(d.seed), narrow ? 122 : 58); }
   }
 }
 
 /** Loads a page and swaps the parts that differ, so choosing an attempt doesn't jump or flash. Falls back to a normal visit. */
-async function visit(url: string, push: boolean): Promise<void> {
+async function visit(url: string, push: boolean, quiet = false): Promise<void> {
   try {
     const res = await fetch(url), next = new DOMParser().parseFromString(await res.text(), "text/html"), now = document.querySelector("main"), then = next.querySelector("main");
     if (!res.ok || !now || !then) throw new Error();
@@ -32,7 +37,7 @@ async function visit(url: string, push: boolean): Promise<void> {
     if (push) history.pushState(null, "", url);
     draw();
     if (focus) all("a[data-soft]").find((a) => a.getAttribute("href") === focus)?.focus({ preventScroll: true });
-  } catch { location.href = url; }
+  } catch { if (!quiet) location.href = url; }
 }
 document.addEventListener("click", (e) => {
   const a = (e.target as Element).closest?.("a[data-soft]");
@@ -61,9 +66,52 @@ document.addEventListener("scroll", () => { label.hidden = true; }, { passive: t
 document.documentElement.classList.add("first");
 setTimeout(() => document.documentElement.classList.remove("first"), 3500);
 draw();
-void document.fonts.ready.then(draw);
+void document.fonts.ready.then(() => draw());
 let width = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; draw(); } });
+
+/* ---------- a run that's going on, or an older one played again ---------- */
+const DRAWN = '[data-draw="map"],[data-draw="graph"]', page = document.querySelector("main")!.dataset;
+let last = "", drawn = 0;
+/** Draws what changed. The map only when there's something new on it, because it's the slow part. */
+function show(): void {
+  if (!current || document.hidden) return;
+  const news = JSON.stringify([current.deaths.length, current.attempts.map((a) => [a.won, a.going, a.left])]), [a, b] = verdict(current);
+  for (const v of all("[data-verdict]")) { const s = document.createElement("span"); s.textContent = b; v.replaceChildren(a, s); }
+  for (const c of all("[data-clock]")) c.textContent = clock(current.length);
+  if (news !== last) draw(DRAWN); else if (Date.now() - drawn > 1900) draw('[data-draw="graph"]'); else return;
+  last = news; drawn = Date.now();
+}
+if (page.live) {
+  const feed = new EventSource(page.live), whole = !!page.page;
+  let shape = "", fetched = Date.now(), busy = false;
+  const come = async () => {
+    show();
+    // The tables below the map come from the server: at once when something happened, and every few seconds in a fight.
+    const now = JSON.stringify([current!.deaths.length, current!.attempts.length, current!.attempts.map((a) => !!a.going), current!.players.length]), fighting = current!.attempts.some((a) => a.going);
+    if (!whole || busy || document.hidden || (now === shape && !(fighting && Date.now() - fetched > 5000))) return;
+    const first = !shape; shape = now;
+    if (first) return;
+    busy = true; fetched = Date.now();
+    try { await visit(location.href, false, true); } finally { busy = false; }
+  };
+  feed.addEventListener("run", (e) => { current = JSON.parse(e.data); void come(); });
+  feed.addEventListener("more", (e) => { if (current) { current = grow(current, JSON.parse(e.data) as More); void come(); } });
+  feed.addEventListener("over", () => { feed.close(); setTimeout(() => location.reload(), whole ? 300 : 4000); });
+  document.addEventListener("visibilitychange", () => { last = ""; if (current) void come(); });
+} else if (page.now) {
+  const film = runOf("run"), at = Number(page.at), speed = Number(page.speed), from = performance.now();
+  paper = film.length;
+  const step = () => {
+    const t = at + ((performance.now() - from) / 1000) * speed;
+    current = t < film.length ? runAt(film, t) : film;
+    show();
+    if (t < film.length) setTimeout(step, 500);
+    // The next one starts for everybody at the same time.
+    else setTimeout(() => (document.hidden ? document.addEventListener("visibilitychange", () => location.reload(), { once: true }) : location.reload()), 16_000);
+  };
+  step();
+}
 
 /* Dates on the page follow the player's own calendar. */
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

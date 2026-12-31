@@ -1,6 +1,6 @@
 # FCON stream protocol, version 1
 
-**Draft, December 30, 2026. No receiver is running yet, and details can still change.**
+**Draft, December 30, 2026. FCON receives this, but no game server sends it yet, so details can still change.**
 
 A WildStar server uses this to send its dungeon and expedition runs to FCON while they're being played. It's JSON over
 HTTPS, so a sender can be written in any language. You don't need code from FCON or from any other server project.
@@ -28,7 +28,7 @@ Content-Encoding: gzip
 
 - The body is one JSON object on each line, in UTF-8. Gzip is optional, but please use it.
 - Batches are numbered from 0, without gaps. Send one batch of a run at a time, and wait for its answer.
-- Batch 0 starts with the `run` event.
+- Batch 0 starts with the `run` event and has at least one `player`.
 - While a run is quiet, send a batch with a `beat` event every 15 seconds.
 
 | Answer | Meaning | What the sender does |
@@ -138,7 +138,7 @@ that player, a guild's to its members, and a run's to its group.
 |---|---|
 | `PUT /stream/v1/players/{who}` | `200` `{"page": "https://fcon.example/p/…", "api": "https://fcon.example/api/v1/players/…"}`. Always the same address for the same player. It works before their first run too |
 | `PUT /stream/v1/guilds/{who}` | The same, for a guild |
-| `PUT /stream/v1/runs/{run id}/public` with `{"on": true}` or `{"on": false}` | `204`. For a run that's over. While it's going on, send a `public` event |
+| `PUT /stream/v1/runs/{run id}/public` with `{"on": true}` or `{"on": false}` | `204`, or `404` when there's no such run. While a run is going on, you can also send a `public` event |
 | `DELETE /stream/v1/players/{who}` | `204`. The player said no, see above. Their page is gone too |
 
 Your project decides who may make a run public. We suggest the group's leader, and that anyone in the group can undo it.

@@ -1,27 +1,29 @@
-/** One run, worked out from a recording. The site and DRED both draw from this. Times are seconds from the start. */
+/** One run, worked out from a server's stream. Every page and every drawing starts from this. Times are seconds from the start. */
 export interface Run {
   realm: string;
+  project: string;
+  version: string;
+  difficulty: string;
   place: string;
   /** When the run started, in milliseconds since 1970. */
   startedAt: number;
   length: number;
   finished: boolean;
+  /** Still going on. */
+  live?: boolean;
+  /** The server had to leave something out, or the stream broke off. */
+  missing?: boolean;
+  /** The kinds of events this server records. What isn't in here is "not recorded", not zero. */
+  sends: string[];
   players: Player[];
   attempts: Attempt[];
   deaths: Death[];
+  /** The group's average, in percent. Empty when the server doesn't record health. */
   health: { t: number; h: number }[];
 }
 
-export interface Player {
-  cls: string;
-  role: Role;
-  /** The player who made the recording. */
-  self: boolean;
-  /** Only ever set for `self`, and only if they chose to show it. */
-  name?: string;
-}
-
 export type Role = "Tank" | "Healer" | "Damage";
+export interface Player { cls: string; role?: Role; name?: string; guild?: string }
 
 export interface Attempt {
   boss: string;
@@ -30,27 +32,32 @@ export interface Attempt {
   start: number;
   length: number;
   won: boolean;
-  /** Percent of health the boss had left. 0 when it was defeated. */
-  left: number;
+  /** Still fighting. */
+  going?: boolean;
+  /** The boss went home without a wipe. */
+  reset?: boolean;
+  /** Percent of health the boss had left. 0 when it was defeated, null when nobody knows yet. */
+  left: number | null;
+  /** The boss's health during the attempt, at most every five seconds. */
+  boss_health: { t: number; h: number }[];
   /** One number for each player, in the order of `players`. */
   damage: number[];
   healing: number[];
   taken: number[];
-  /** Every ability, added up. Only servers send enough for this. */
   detail?: { did: Use[]; took: Blow[] };
 }
 
 /** What one player did with one ability in one attempt. `over` is overkill or overhealing. */
 export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; total: number; most: number; over: number }
-/** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it was deflected. */
+/** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it didn't land. */
 export interface Blow { player: number; by: string; ability: string; n: number; crits: number; total: number; most: number; stopped: number; missed: number }
 
 export interface Death {
   t: number;
   player: number;
-  /** The ability that landed last, or "Fell 61 meters". */
+  /** The ability that landed last, or "A fall". */
   cause: string;
-  /** Who it came from. "The ground" for a fall, "Not known" when nothing was recorded just before. */
+  /** Who it came from. GROUND for a fall, UNKNOWN when nothing was recorded just before. */
   by: string;
   /** Index into `attempts`, or -1 between fights. */
   attempt: number;

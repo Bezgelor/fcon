@@ -47,7 +47,7 @@ Comparing two runs has an API counterpart too. A page for each dungeon could fol
   address is random and too long to guess, and search engines are told to stay out.
 - **Links only go down:** from a player or a guild to their runs. A run never links to its players or guilds, because one shared
   run would then open everything they've done.
-- **A guild's page shows the runs where more than half the group is from that guild** (Jason, December 30).
+- **A guild's page shows the runs where more than half the group is from that guild** (Jason, December 30). When a player no longer has a guild, their older runs are counted again and can leave the page.
 - **An address isn't made from an id,** so it can be replaced later without losing any runs.
 - **Somebody who leaves a guild still knows its address.** That's the first good reason for replacing one.
 - **A run that's made public keeps its address.** Made private again, it leaves the front page, but people who have the address can still open it.

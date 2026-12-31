@@ -83,7 +83,7 @@ export class Store {
     const all = b.whos(), names = b.guildNames(), count = new Map<string, number>();
     for (const p of all) {
       if (p.guild) count.set(p.guild, (count.get(p.guild) ?? 0) + 1);
-      if (p.who) await c.query("INSERT INTO run_people (run_id, slot, person_id) VALUES ($1, $2, $3) ON CONFLICT (run_id, slot) DO UPDATE SET person_id = excluded.person_id", [run, p.slot, (await this.person(server, p.who, c)).id]);
+      if (p.who) await c.query("INSERT INTO run_people (run_id, slot, person_id, guild) VALUES ($1, $2, $3, $4) ON CONFLICT (run_id, slot) DO UPDATE SET person_id = excluded.person_id, guild = excluded.guild", [run, p.slot, (await this.person(server, p.who, c)).id, p.guild ?? null]);
     }
     await c.query("DELETE FROM run_guilds WHERE run_id = $1", [run]);
     // It's a guild's run when more than half the group is from there.
@@ -118,6 +118,11 @@ export class Store {
           await c.query("UPDATE batches SET body = $3 WHERE run_id = $1 AND n = $2", [run_id, b.n, gzipSync(now)]);
         }
       }
+      if (!alone) return;
+      await c.query("UPDATE run_people SET guild = NULL WHERE person_id = $1", [p.id]);
+      // Is it still their guild's run? It would tell which guild the player is from.
+      await c.query(`DELETE FROM run_guilds q USING guilds g, runs r WHERE g.id = q.guild_id AND r.id = q.run_id AND q.run_id IN (SELECT run_id FROM run_people WHERE person_id = $1)
+        AND (SELECT count(*) FILTER (WHERE p.guild = g.who) * 2 <= coalesce(jsonb_array_length(r.run->'players'), count(*)) FROM run_people p WHERE p.run_id = q.run_id)`, [p.id]);
     });
   }
   async setPublic(server: string, key: string, on: boolean): Promise<boolean> { return !!(await this.pool.query("UPDATE runs SET public = $3 WHERE server_id = $1 AND key = $2", [server, key, on])).rowCount; }

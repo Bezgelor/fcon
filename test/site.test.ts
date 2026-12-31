@@ -172,6 +172,14 @@ test("a player gets another name, everywhere, and stays the same player", { skip
   await stop(); await start(); assert.deepEqual((await json(api)).players, now.players, "also after a restart"); assert.equal((await batch(id, 2, p[2])).next, 3);
 });
 
+test("a run leaves its guild's page when no more than half the group is from there", { skip }, async () => {
+  const id = randomUUID(), all = hide(old(0)), row = await batch(id, 0, all), guild = await (await ask("PUT", "guilds/sample-paper-tigers")).json() as any;
+  const there = async () => (await text(new URL(guild.page).pathname)).includes(row.address), of = async () => (await db.pool.query("SELECT count(*)::int AS all, count(*) FILTER (WHERE p.guild = 'sample-paper-tigers')::int AS n FROM run_people p JOIN runs r ON r.id = p.run_id WHERE r.key = $1", [id])).rows[0];
+  const whos = all.filter((e: any) => e.e === "player" && e.guild).map((e: any) => e.who); let left = await of(); assert.ok(left.n * 2 > left.all && await there());
+  for (const [i, who] of whos.entries()) { alpha.feed.add({ player: who, name: `Anonymous 10000${i}`, guild: null }); await read(); left = await of(); assert.equal(left.n, whos.length - i - 1); assert.equal(await there(), left.n * 2 > left.all); }
+  assert.equal(await there(), false);
+});
+
 test("the front page: live, an older public run, or a sample that says so", { skip }, async () => {
   let now = await json("/api/v1/now"); assert.equal(now.kind, "sample"); assert.match(await text("/"), /made up/);
   // A private one is never played, and neither is one from today.

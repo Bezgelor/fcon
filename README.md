@@ -44,17 +44,17 @@ Pages are written on the server. Without JavaScript you still get the words and 
 
 ## Addresses and the API
 
-There are no accounts. A run, a player, and a guild each have a secret address, and every page has the same content as JSON.
+There are no accounts. A run, a player, and a guild each have a secret address, made from the random id in the game server's feed, and every page has the same content as JSON.
 No key is needed to read, and other websites may read it from a browser.
 
 | Page | API |
 |---|---|
 | `/` | `/api/v1/runs` for the public runs, `/api/v1/now` for what the front page is playing |
-| `/r/{address}` | `/api/v1/runs/{address}` |
-| | `/api/v1/runs/{address}/live`: server-sent events while it's going on. `run` once, then `more`, then `over` |
-| `/r/{address}/compare?with={address}` | `/api/v1/runs/{address}/compare?with={address}` |
-| `/p/{address}` | `/api/v1/players/{address}` |
-| `/g/{address}` | `/api/v1/guilds/{address}` |
+| `/run/{id}` | `/api/v1/runs/{id}` |
+| | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more`, then `over` |
+| `/run/{id}/compare?with={id}` | `/api/v1/runs/{id}/compare?with={id}` |
+| `/player/{id}` | `/api/v1/players/{id}` |
+| `/guild/{id}` | `/api/v1/guilds/{id}` |
 
 A run's page never links to its players or guilds. Only the game server's project hands those addresses out.
 

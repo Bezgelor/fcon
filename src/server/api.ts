@@ -7,7 +7,7 @@ import type { Full, Guild, Person } from "./pages.ts";
 export class Api {
   readonly base: URL;
   constructor(base: URL) { this.base = base; }
-  to = (kind: "runs" | "players" | "guilds", address: string) => ({ page: new URL(`/${kind[0]}/${address}`, this.base).href, api: new URL(`/api/v1/${kind}/${address}`, this.base).href });
+  to = (kind: "runs" | "players" | "guilds", address: string) => ({ page: new URL(`/${kind.slice(0, -1)}/${address}`, this.base).href, api: new URL(`/api/v1/${kind}/${address}`, this.base).href });
   private about(s: Full) { const r = s.run; return { ...this.to("runs", s.address), ...(s.sample ? { sample: true } : {}), public: s.public, live: !!r.live, realm: r.realm, project: r.project, version: r.version, place: r.place, difficulty: r.difficulty, started: new Date(r.startedAt).toISOString(), length: r.length, finished: r.finished }; }
   brief(s: Full) { const r = s.run; return { ...this.about(s), players: r.players.length, attempts: r.attempts.length, bosses: r.attempts.filter((a) => a.won).length, deaths: r.deaths.length }; }
   run(s: Full) { const { realm: _r, project: _p, version: _v, startedAt: _s, live: _l, ...rest } = s.run as Run; return { ...this.about(s), ...(s.run.live ? { events: this.to("runs", s.address).api + "/live" } : {}), ...rest }; }

@@ -12,8 +12,11 @@ export interface Row { id: string; server_id: string; key: string; address: stri
 export interface Found extends Row { slot?: number }
 
 const sha = (s: string) => createHash("sha256").update(s).digest();
-/** 128 random bits. An address is the only lock on its page. */
-const newAddress = () => randomBytes(16).toString("base64url");
+/**
+ * A page's address is the id its server has for it, so that server's site can link here without asking. It's the only lock on the page.
+ * Another server that sends the same id gets a random address: nobody's page can be taken over.
+ */
+const pageAddress = (table: "runs" | "people" | "guilds", id: string) => `CASE WHEN EXISTS (SELECT 1 FROM ${table} WHERE address = ${id}) THEN replace(gen_random_uuid()::text, '-', '') ELSE ${id} END`;
 export const newKey = () => "fcon_" + randomBytes(24).toString("base64url");
 export const KEEP_DAYS = 90, KEEP_SAMPLES = 16;
 const ROW = "SELECT r.id, r.server_id, r.key, r.address, r.public, r.state, r.next, s.realm, s.project, s.sample, r.run FROM runs r JOIN servers s ON s.id = r.server_id";
@@ -43,7 +46,7 @@ export class Store {
   }
 
   /**
-   * A game server, with the address of its feed. The key is for both sides: we read the feed with it, and the server asks us for addresses with it.
+   * A game server, with the address of its feed. We read the feed with its key.
    * For a realm that's already here the key stays, unless there's another one. With another feed we start from its beginning.
    */
   async addServer(realm: string, project: string, o: { feed?: string; sample?: boolean; key?: string } = {}): Promise<string> {
@@ -57,10 +60,6 @@ export class Store {
   async sources(): Promise<Source[]> { return (await this.pool.query("SELECT id, realm, project, feed, key, place FROM servers WHERE feed IS NOT NULL ORDER BY id")).rows; }
   async source(id: string): Promise<Source | undefined> { return (await this.pool.query("SELECT id, realm, project, feed, key, place FROM servers WHERE id = $1 AND feed IS NOT NULL", [id])).rows[0]; }
   async setPlace(id: string, place: number): Promise<void> { await this.pool.query("UPDATE servers SET place = $2 WHERE id = $1", [id, place]); }
-  async serverOf(key: string): Promise<Server | undefined> {
-    return (await this.pool.query("UPDATE servers SET used_at = now() WHERE hash = $1 AND (used_at IS NULL OR used_at < now() - interval '1 minute') RETURNING id, realm, project", [sha(key)])).rows[0]
-      ?? (await this.pool.query("SELECT id, realm, project FROM servers WHERE hash = $1", [sha(key)])).rows[0];
-  }
 
   /* ---------- the stream ---------- */
   async byKey(server: string, key: string): Promise<Row | undefined> { return (await this.pool.query(`${ROW} WHERE r.server_id = $1 AND r.key = $2`, [server, key])).rows[0]; }
@@ -70,7 +69,7 @@ export class Store {
   async keep(server: string, key: string, n: number, text: string, b: RunBuilder, who: boolean): Promise<{ id: string; address: string }> {
     const run = b.run();
     return this.all(async (c) => {
-      if (n === 0) await c.query("INSERT INTO runs (server_id, key, address, place, players, version, difficulty, started_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [server, key, newAddress(), run.place, run.players.length, run.version, run.difficulty, new Date(run.startedAt)]);
+      if (n === 0) await c.query(`INSERT INTO runs (server_id, key, address, place, players, version, difficulty, started_at) VALUES ($1, $2::uuid, ${pageAddress("runs", "$2::uuid::text")}, $3, $4, $5, $6, $7)`, [server, key, run.place, run.players.length, run.version, run.difficulty, new Date(run.startedAt)]);
       const { id, address } = (await c.query("UPDATE runs SET next = $3, last_at = now(), players = $4, public = coalesce($5, public), state = $6, run = $7 WHERE server_id = $1 AND key = $2 RETURNING id, address",
         [server, key, n + 1, run.players.length, b.isPublic ?? null, b.over ? "over" : "live", b.over ? JSON.stringify(run) : null])).rows[0];
       b.isPublic = undefined;
@@ -98,10 +97,10 @@ export class Store {
 
   /* ---------- players and guilds ---------- */
   async person(server: string, who: string, c: pg.Pool | pg.PoolClient = this.pool): Promise<{ id: string; address: string }> {
-    return (await c.query("INSERT INTO people (server_id, who, address) VALUES ($1, $2, $3) ON CONFLICT (server_id, who) DO UPDATE SET who = excluded.who RETURNING id, address", [server, who, newAddress()])).rows[0];
+    return (await c.query(`INSERT INTO people (server_id, who, address) VALUES ($1, $2::text, ${pageAddress("people", "$2::text")}) ON CONFLICT (server_id, who) DO UPDATE SET who = excluded.who RETURNING id, address`, [server, who])).rows[0];
   }
   async guild(server: string, who: string, name?: string, c: pg.Pool | pg.PoolClient = this.pool): Promise<{ id: string; address: string }> {
-    return (await c.query("INSERT INTO guilds (server_id, who, name, address) VALUES ($1, $2, $3, $4) ON CONFLICT (server_id, who) DO UPDATE SET name = coalesce(excluded.name, guilds.name) RETURNING id, address", [server, who, name ?? null, newAddress()])).rows[0];
+    return (await c.query(`INSERT INTO guilds (server_id, who, name, address) VALUES ($1, $2::text, $3, ${pageAddress("guilds", "$2::text")}) ON CONFLICT (server_id, who) DO UPDATE SET name = coalesce(excluded.name, guilds.name) RETURNING id, address`, [server, who, name ?? null])).rows[0];
   }
   /** A player goes by another name now: in every run, and in every batch we still have. `alone`: without the guild, too. Their page and address stay. */
   async call(server: string, who: string, name: string, alone: boolean): Promise<void> {

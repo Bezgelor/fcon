@@ -4,12 +4,11 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { Api } from "./api.ts";
 import type { Config } from "./config.ts";
-import { KEEP_DAYS, type Row, type Server, type Store } from "./db.ts";
-import { WHO } from "./feed.ts";
+import { KEEP_DAYS, type Row, type Store } from "./db.ts";
+import { WHO as ADDRESS } from "./feed.ts";
 import { MOST_BATCH, type Live } from "./live.ts";
 import * as pages from "./pages.ts";
 
-const ADDRESS = /^[\w-]{22}$/, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MOST_WATCHERS = 1000, MOST_FROM_ONE = 40;
 
 export function makeApp(c: Config, db: Store, live: Live) {
@@ -29,23 +28,6 @@ export function makeApp(c: Config, db: Store, live: Live) {
   for (const [at, from] of [["/js/client", "dist/src/client/"], ["/js/lib", "dist/src/lib/"], ["/protocol", "protocol/"]]) app.use(at, express.static(folder(from), { index: false, setHeaders: (res, p) => { if (/\.(md|ndjson)$/.test(p)) res.setHeader("Content-Type", "text/plain; charset=utf-8"); } }));
   const limit = (perMinute: number) => rateLimit({ windowMs: 60_000, limit: perMinute, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many requests. Try again in a minute." } });
 
-  /* ---------- addresses, for a game server's own site: protocol/README.md ---------- */
-  const s = express.Router(), from = (res: Response) => res.locals.server as Server;
-  s.use(rateLimit({ windowMs: 60_000, limit: 30, skipSuccessfulRequests: true, requestWasSuccessful: (_, res) => res.statusCode !== 401, standardHeaders: false, legacyHeaders: false, message: { error: "Too many wrong keys. Try again in a minute." } }));
-  s.use(async (req, res, next) => {
-    const key = /^Bearer ([\w-]{20,100})$/.exec(req.get("authorization") ?? "")?.[1], server = key && (await db.serverOf(key));
-    if (!server) return void res.status(401).json({ error: "This key isn't known." });
-    res.locals.server = server;
-    next();
-  });
-  s.param("id", (_, res, next, id) => (UUID.test(id) ? next() : void res.status(400).json({ error: "The run id isn't a UUID." })));
-  s.param("who", (_, res, next, who) => (WHO.test(who) ? next() : void res.status(400).json({ error: "A `who` has 8 to 80 letters, digits, underscores, and hyphens." })));
-  s.get("/runs/:id", async (req, res) => { const r = await db.byKey(from(res).id, req.params.id.toLowerCase()); r ? res.json(api.to("runs", r.address)) : res.status(404).json({ error: "There's no such run. It may be here in a moment." }); });
-  s.put("/players/:who", async (req, res) => void res.json(api.to("players", (await db.person(from(res).id, req.params.who)).address)));
-  s.put("/guilds/:who", async (req, res) => void res.json(api.to("guilds", (await db.guild(from(res).id, req.params.who)).address)));
-  s.use((_, res) => void res.status(404).json({ error: "There's nothing here. See the protocol." }));
-  app.use("/server/v1", s);
-
   /* ---------- reading: pages, and the same as JSON ---------- */
   app.use(limit(400));
   app.use((req, res, next) => {
@@ -57,7 +39,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     next();
   });
   const view = (res: Response) => res.locals.view as pages.View;
-  const lost = (req: Request, res: Response) => void (req.path.startsWith("/api/") ? res.status(404).json({ error: "There's nothing at this address." }) : res.status(404).send(pages.message(view(res), "Not found", "There's nothing at this address.")));
+  const lost = (req: Request, res: Response) => void (req.path.startsWith("/api/") ? res.status(404).json({ error: "There's nothing at this address." }) : res.status(404).send(pages.message(view(res), "Not found", /^\/(player|guild|run)\//.test(req.path) ? "There's nothing at this address yet. If the game's website sent you here, it fills in with the first run." : "There's nothing at this address.")));
   app.param("a", (req, res, next, a) => (ADDRESS.test(a) ? next() : lost(req, res)));
 
   const both = <T>(path: string, name: string, find: (req: Request) => Promise<T | undefined>, page: (res: Response, x: T, req: Request) => string, json: (x: T) => unknown) => {
@@ -72,8 +54,8 @@ export function makeApp(c: Config, db: Store, live: Live) {
   app.get("/api/v1/now", async (_, res) => { const n = await live.now(), { startedAt: _s, ...r } = n.run; res.json({ kind: n.kind, ...(n.address ? api.to("runs", n.address) : {}), ...(n.when ? { when: n.when } : {}), at: n.at, speed: n.speed, run: r }); });
   app.get("/how", (_, res) => void res.send(pages.howPage(view(res), KEEP_DAYS)));
 
-  both("/r/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined), (x) => api.run(x));
-  both("/r/:a/compare", "runs/:a/compare", async (req) => {
+  both("/run/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined), (x) => api.run(x));
+  both("/run/:a/compare", "runs/:a/compare", async (req) => {
     const a = await run(String(req.params.a)), asked = typeof req.query.with === "string" ? req.query.with : undefined;
     if (!a || a.run.live) return undefined;
     const others: pages.Full[] = await db.alike(a);
@@ -82,13 +64,13 @@ export function makeApp(c: Config, db: Store, live: Live) {
     if (asked && !b && ADDRESS.test(asked)) { const o = await run(asked), same = (x: pages.Full) => [x.server_id, x.run.place, x.run.players.length, x.run.version, x.run.difficulty].join("|"); if (o && o.id !== a.id && !o.run.live && same(o) === same(a)) others.unshift((b = o)); }
     return { a, others, b };
   }, (res, x) => pages.comparePage(view(res), x.a, x.others, x.b), (x) => (x.b ? api.compare(x.a, x.b) : { a: api.brief(x.a), b: null }));
-  both("/p/:a", "players/:a", async (req) => {
+  both("/player/:a", "players/:a", async (req) => {
     const address = String(req.params.a), p = await db.ofPerson(address);
     if (!p) return undefined;
     const runs = (await full(p.runs)) as (pages.Full & { slot: number })[];
     return { address, realm: p.realm, runs, seen: runs.map((r) => ({ run: r.run, me: r.slot })) };
   }, (res, x) => pages.playerPage(view(res), x), (x) => api.player(x));
-  both("/g/:a", "guilds/:a", async (req) => { const address = String(req.params.a), g = await db.ofGuild(address); return g && { address, ...g, runs: await full(g.runs) }; }, (res, x) => pages.guildPage(view(res), x), (x) => api.guild(x));
+  both("/guild/:a", "guilds/:a", async (req) => { const address = String(req.params.a), g = await db.ofGuild(address); return g && { address, ...g, runs: await full(g.runs) }; }, (res, x) => pages.guildPage(view(res), x), (x) => api.guild(x));
 
   /* A run while it's going on, as server-sent events: `run` once, then `more`, then `over`. */
   const watchers = new Map<string, number>();
@@ -120,7 +102,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     // The path isn't logged: it can hold an address.
     if (status === 500) console.error(req.method, e);
     const text = status === 413 ? "That's too large." : status === 500 ? "Something broke on our side." : "That request isn't valid.";
-    /^\/(api|server)\//.test(req.originalUrl) ? res.status(status).json({ error: text }) : res.status(status).type("text").send(text + "\n");
+    /^\/api\//.test(req.originalUrl) ? res.status(status).json({ error: text }) : res.status(status).type("text").send(text + "\n");
   });
   return app;
 }

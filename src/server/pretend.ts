@@ -70,19 +70,11 @@ if (import.meta.main) {
   if (key.length < 20) { console.error("Set FCON_KEY to the key FCON has for this server."); process.exit(1); }
   const feed = new Feed({ realm: "Sample", key }), server = createServer((q, a) => void feed.answer(q, a)).listen(port, "127.0.0.1", () => log(`The feed is at http://127.0.0.1:${port}/`));
   for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => { stop.abort(); server.close(); server.closeAllConnections(); });
-  /** What a game server's site does to show its players their pages. */
-  const ask = async (method: string, path: string, tries = 60): Promise<string> => {
-    for (; tries > 0; tries--) {
-      const r = await fetch(new URL(`/server/v1/${path}`, process.env.FCON_URL ?? "http://localhost:4680"), { method, headers: { authorization: `Bearer ${key}` } }).catch(() => undefined);
-      if (r?.ok) return (await r.json() as any).page;
-      await wait(1000, undefined, { signal });
-    }
-    return "FCON doesn't answer";
-  };
-  const show = (what: string, method: string, path: string) => void ask(method, path).then((page) => log(`${what}: ${page}`)).catch(() => {});
+  /** What a game server's site does to show its players their pages: it only needs the ids it sent. */
+  const show = (what: string, kind: "player" | "guild" | "run", id: string) => log(`${what}: ${new URL(`/${kind}/${id}`, process.env.FCON_URL ?? "http://localhost:4680")}`);
   try {
     if (process.argv.includes("--seed")) await seed(feed);
-    show("Player", "PUT", "players/sample-huck-ironside"); show("Guild", "PUT", "guilds/sample-paper-tigers");
-    for (let i = 0; ; i++) { const m = MADE[i % 3]; await play(feed, { ...m, seed: Date.now() % 100_000 }, speed, signal, (run) => show(m.place, "GET", `runs/${run}`)); await wait(Number(arg("rest") ?? 60) * 1000, undefined, { signal }); }
+    show("Player", "player", "sample-huck-ironside"); show("Guild", "guild", "sample-paper-tigers");
+    for (let i = 0; ; i++) { const m = MADE[i % 3]; await play(feed, { ...m, seed: Date.now() % 100_000 }, speed, signal, (run) => show(m.place, "run", run)); await wait(Number(arg("rest") ?? 60) * 1000, undefined, { signal }); }
   } catch (e) { if (!signal.aborted) throw e; }
 }

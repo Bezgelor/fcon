@@ -39,6 +39,8 @@ FCON reads a server's runs from its feed ([the protocol](../protocol/README.md))
    Then `systemctl restart fcon`.
 3. Look at `journalctl -u fcon`. FCON says once when it can't read a feed, and once when it's back. If it says nothing, all is well.
 
+Its own site can link to pages here without asking: `https://your.address/{kind}/{id}`, where the kind is `player`, `guild`, or `run`, and the id is the one in its feed.
+
 The key is in the `fcon` database as it is, because FCON has to show it. Whoever has it can read every run of that server, private ones too.
 
 **Take it off the internet:** take the block out of the Caddyfile, reload Caddy, and run `systemctl disable --now fcon-sample fcon`.

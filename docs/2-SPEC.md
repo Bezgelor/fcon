@@ -35,9 +35,9 @@ Another server project can join by offering the same kind of feed ([the protocol
 
 | Entry point | Page | API | Who gets the address |
 |---|---|---|---|
-| Player | `/p/{address}` | `/api/v1/players/{address}` | That player, in Bezgelor's portal |
-| Guild | `/g/{address}` | `/api/v1/guilds/{address}` | The guild's members, in Bezgelor's portal |
-| Run | `/r/{address}` | `/api/v1/runs/{address}`, and `/live` after it while it's going on | The group, in the portal and on their player pages |
+| Player | `/player/{id}` | `/api/v1/players/{id}` | That player, in Bezgelor's portal |
+| Guild | `/guild/{id}` | `/api/v1/guilds/{id}` | The guild's members, in Bezgelor's portal |
+| Run | `/run/{id}` | `/api/v1/runs/{id}`, and `/live` after it while it's going on | The group, in the portal and on their player pages |
 | Public runs | `/` | `/api/v1/runs`, and `/api/v1/now` for what the front page is playing | Everyone |
 
 Comparing two runs has an API counterpart too. A page for each dungeon could follow. It would show public runs only, so it needs no secret address.
@@ -48,7 +48,9 @@ Comparing two runs has an API counterpart too. A page for each dungeon could fol
 - **Links only go down:** from a player or a guild to their runs. A run never links to its players or guilds, because one shared
   run would then open everything they've done.
 - **A guild's page shows the runs where more than half the group is from that guild** (Jason, December 30). When a player no longer has a guild, their older runs are counted again and can leave the page.
-- **An address isn't made from an id,** so it can be replaced later without losing any runs.
+- **An address is the id from the feed** (Jason, December 31), which the game server makes for the feed alone and uses nowhere else. So
+  the portal links to a page without asking FCON, and the server can replace an id without touching its own data. FCON then sees somebody
+  new: carrying older runs over to the new id needs a line in the feed, and that comes with "asking for a new address".
 - **Somebody who leaves a guild still knows its address.** That's the first good reason for replacing one.
 - **A run that's made public keeps its address.** Made private again, it leaves the front page, but people who have the address can still open it.
 - **Changes are made in Bezgelor.** Making a run public and opting out need to know who's asking. Bezgelor knows, and says it

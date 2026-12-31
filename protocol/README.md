@@ -159,8 +159,8 @@ Introduce a player, guild, unit, or ability before you use it.
 ## Players and their data
 
 - **Never send** chat, account names, email addresses, IP addresses, or positions.
-- `who` is an id for the character that means nothing outside your project and never changes. It collects a character's runs on one page. Never use an account or
-  character number. If you give two characters of one player different ids, nobody can tell that they belong together.
+- `who` is an id for the character that you make for the feed alone. It stays the same when the name changes, and it collects a character's runs on one page. Never use
+  an account or character number, there or as the `id` of a `player` or `guild` event. If you give two characters of one player different ids, nobody can tell that they belong together.
 - `name` and `guild` are what everybody who can open a run sees.
 - **Anonymity is the server's job, and only the server's.** If a player doesn't want to be recognized, send another name, like `Anonymous 482137`, and no
   `guild`. Use the same name every time for the same character. To clients it's a player like any other.
@@ -168,24 +168,29 @@ Introduce a player, guild, unit, or ability before you use it.
   `{"seq": …, "player": "<their who>", "name": "<the new name>"}`. Add `"guild": null` if the guild goes as well. The `who` stays the same.
 - `who`, `name`, and `guild` are optional. Without them, a page shows only the class. Without a `who`, a client can't find a player again, so don't send
   `name` or `guild` without it.
-- A guild has a `who` as well, by the same rules: it means nothing outside your project, and it stays the same when the guild's name changes.
+- A guild has a `who` as well, by the same rules.
+- **Make every `who` and run id random,** with at least 120 random bits, like a version 4 UUID. A client may use them in the addresses of its pages, and then whoever
+  knows the id can open the page. That way your own site can link to a page without asking the client.
+- If you replace a `who`, it's somebody new to clients: later runs are collected under the new one, and older runs stay with the old one.
 - **To show runs in public without asking anybody,** offer a copy: a run of its own with a new run id, made-up names, a new `who` for each player and guild that you
   use only once, and the day in `started` without the time. Then add its line `"public": true`. FCON's front page plays older public runs when nobody is playing.
 - Tell your players what you send. They should find it before their first run is in the feed.
 
 ## FCON's addresses, for your own site
 
-FCON has no accounts. Every player, guild, and run has a page with a secret address, and the same data as JSON at a second
-address. Whoever has an address can read what's there. Your project hands addresses out where people are signed in: a player's to
-that player, a guild's to its members, and a run's to its group.
+FCON has no accounts. Every player, guild, and run has a page, and the same data as JSON at a second address. Both are made from the
+id in your feed, so your site can link to them without asking FCON:
 
-Your site asks FCON for them, with the same key that FCON uses to read your feed. Other clients don't need this part.
-
-| Request, with `Authorization: Bearer <the key>` | Answer |
+| Page | The same as JSON |
 |---|---|
-| `PUT https://fcon.example/server/v1/players/{who}` | `200` `{"page": "https://fcon.example/p/…", "api": "https://fcon.example/api/v1/players/…"}`. Always the same address for the same player. It works before their first run too |
-| `PUT …/server/v1/guilds/{who}` | The same, for a guild |
-| `GET …/server/v1/runs/{run id}` | The same, for a run. `404` when FCON hasn't read it yet |
+| `https://fcon.example/player/{who}` | `https://fcon.example/api/v1/players/{who}` |
+| `https://fcon.example/guild/{who}` | `https://fcon.example/api/v1/guilds/{who}` |
+| `https://fcon.example/run/{run id}` | `https://fcon.example/api/v1/runs/{run id}` |
+
+A page is there once FCON has read the first run it belongs to. **Whoever has an address can read what's there,** so only show it to
+people who are signed in: a player's to that player, a guild's to its members, and a run's to its group.
+
+If two servers send the same id, the first one has the address. With random ids that doesn't happen.
 
 Your project decides who may make a run public. We suggest the group's leader, and that anyone in the group can undo it.
 

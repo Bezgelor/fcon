@@ -45,7 +45,7 @@ export const message = (v: View, title: string, text: string) => page(v, { title
 
 function runRow(s: Full, v: View): Html {
   const r = s.run;
-  return html`<a class="op" href="/r/${s.address}"><span><b>${r.place}</b><small>${groupSize(r.players.length)}, ${serverName(r)}</small></span><span class="st wx">${strip(r)}</span><span class="h wx">${oneLiner(r)}</span><span class="r tn">${r.live ? html`${liveTag} ` : ""}${clock(r.length)}<small>${deaths(r)}</small><small>${shortDay(r.startedAt, v.zone)}</small></span></a>`;
+  return html`<a class="op" href="/run/${s.address}"><span><b>${r.place}</b><small>${groupSize(r.players.length)}, ${serverName(r)}</small></span><span class="st wx">${strip(r)}</span><span class="h wx">${oneLiner(r)}</span><span class="r tn">${r.live ? html`${liveTag} ` : ""}${clock(r.length)}<small>${deaths(r)}</small><small>${shortDay(r.startedAt, v.zone)}</small></span></a>`;
 }
 
 /** The map, or for places nobody has drawn yet, the health graph alone. */
@@ -58,7 +58,7 @@ export function home(v: View, now: Now, runs: Full[], sampleLive: boolean): stri
   const tag = now.kind === "live" ? html`<p class="tag">${liveTag} ${now.run.place}</p>` : html`<p class="tag"><b>${now.kind === "replay" ? "Replay" : "Sample"}</b> ${now.run.place}${now.kind === "replay" ? `, ${now.when}` : ", a made-up run"}</p>`, view = sheet(now.run, { graph: false, tag });
   return page(v, { title: "FCON", tab: "runs", api: "/api/v1/runs", sample: sampleLive || runs.some((s) => s.sample), main: html` data-now="${now.kind}" data-at="${now.at.toFixed(1)}" data-speed="${now.speed}"${now.kind === "live" ? html` data-live="/api/v1/runs/${now.address}/live"` : ""}`,
     hero: html`<section class="hero"><h1 class="s">Do or die. Then see what happened.</h1><div><p>FCON draws every dungeon, expedition, and world boss fight on one map, while it's being played: each attempt, each death, and what caused it.</p><a class="act" href="/how">How it works</a></div></section>` },
-    html`${now.address ? html`<a class="cover" href="/r/${now.address}" aria-label="Watch this run of ${now.run.place}">${view}</a>` : view}${data("run", now.run)}
+    html`${now.address ? html`<a class="cover" href="/run/${now.address}" aria-label="Watch this run of ${now.run.place}">${view}</a>` : view}${data("run", now.run)}
 <div class="wrap sec">${tape("Public runs")}
 ${runs.map((s) => runRow(s, v))}${runs.length ? html`<p class="note">A shaded arrow is a boss defeated, and a hollow arrow against a red line is a failed attempt. Runs on different servers or versions share this list, but they're never ranked against each other.</p>` : html`<p class="note">No public runs yet. A run is private until its group makes it public.</p>`}</div>`);
 }
@@ -90,17 +90,17 @@ ${r.deaths.length ? html`<h3>Every death in the run</h3>${table("left", ["Time",
   return page(v, { title: `${r.place} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}`, hero, main: r.live ? html` data-live="/api/v1/runs/${s.address}/live" data-page="1"` : undefined },
     html`${sheet(r, { graph: true, link: true, selected: at })}${data("run", { ...r, attempts: r.attempts.map(({ detail: _, ...q }) => q) })}${attempts || ""}
 <div class="wrap sec">${kills.length ? html`${tape(solo ? "What did it" : "What killed whom")}${killed(kills.map((k) => ({ by: k.by, n: k.n, who: solo ? undefined : some(k.who.map((n, i) => (n ? who(i) + (n > 1 ? ` ×${n}` : "") : "")).filter(Boolean)) })))}` : ""}
-${r.live ? "" : html`<p class="gap"><a class="act ln" href="/r/${s.address}/compare">Compare with another run</a></p>`}
+${r.live ? "" : html`<p class="gap"><a class="act ln" href="/run/${s.address}/compare">Compare with another run</a></p>`}
 <p class="note">${r.missing ? "Something is missing here: the server had to leave out part of this run, or the connection broke off. " : ""}${r.players.some((p) => !p.name) ? "Players who don't want to be shown appear by class only. " : ""}${s.public ? "This run is public." : "This run is private. Only people with its address can see it."}</p></div>`);
 }
 
 export function comparePage(v: View, a: Full, others: Full[], b: Full | undefined): string {
   const A = a.run, dayA = shortDay(A.startedAt, v.zone), hero = plainHero("Same place, two runs", `${A.place}, ${groupSize(A.players.length)}, ${serverName(A)}. ${dayA}${b ? " against:" : "."}`);
-  if (!b) return page(v, { title: "Compare · FCON", tab: "runs", sample: a.sample, hero }, html`<div class="wrap sec"><p class="lead">There's no other public run to set beside this one yet. It needs the same place, difficulty, group size, server, and version.</p><p class="gap"><a class="act ln" href="/r/${a.address}">Back to the run</a></p></div>`);
+  if (!b) return page(v, { title: "Compare · FCON", tab: "runs", sample: a.sample, hero }, html`<div class="wrap sec"><p class="lead">There's no other public run to set beside this one yet. It needs the same place, difficulty, group size, server, and version.</p><p class="gap"><a class="act ln" href="/run/${a.address}">Back to the run</a></p></div>`);
   const B = b.run, dayB = shortDay(B.startedAt, v.zone), nameA = dayA === dayB ? "This run" : dayA, nameB = dayA === dayB ? "The other run" : dayB, long = Math.max(A.length, B.length);
   const pair = (t: string, f: (r: Run, color: string, seed: number) => Html) => html`<div class="ct"><b>${t}</b><div><em>${nameA}</em>${f(A, "var(--a)", 1)}<em>${nameB}</em>${f(B, "var(--o)", 2)}</div></div>`;
   const win = (r: Run, boss: string) => r.attempts.find((x) => x.boss === boss && x.won)?.length, slim = (r: Run) => ({ ...r, attempts: r.attempts.map(({ detail: _, ...q }) => q) });
-  return page(v, { title: "Compare · FCON", tab: "runs", sample: a.sample || b.sample, api: `/api/v1/runs/${a.address}/compare?with=${b.address}`, hero }, html`<div class="wrap"><div class="pick">${others.map((o) => html`<a href="/r/${a.address}/compare?with=${o.address}" data-soft${o.id === b.id ? raw(' aria-current="true"') : ""}><b>${shortDay(o.run.startedAt, v.zone)}</b>${clock(o.run.length)}, ${deaths(o.run)}</a>`)}</div></div>
+  return page(v, { title: "Compare · FCON", tab: "runs", sample: a.sample || b.sample, api: `/api/v1/runs/${a.address}/compare?with=${b.address}`, hero }, html`<div class="wrap"><div class="pick">${others.map((o) => html`<a href="/run/${a.address}/compare?with=${o.address}" data-soft${o.id === b.id ? raw(' aria-current="true"') : ""}><b>${shortDay(o.run.startedAt, v.zone)}</b>${clock(o.run.length)}, ${deaths(o.run)}</a>`)}</div></div>
 <div class="sheet"><p class="cv h wx">${compareLine(A, B, nameB)}</p>${hasGraph(A) && hasGraph(B) ? html`<p class="lane">${nameA}, ${clock(A.length)}</p><div data-draw="graph" data-run="run" data-plain="1" data-span="${long}" class="lanebox"></div><p class="lane">${nameB}, ${clock(B.length)}</p><div data-draw="graph" data-run="other" data-plain="1" data-span="${long}" class="lanebox"></div>` : ""}</div>${data("run", slim(A))}${data("other", slim(B))}
 <div class="wrap sec">${tape("Side by side")}${pair("Length", (r, c, s) => pencilBar(r.length / long, clock(r.length), s, c))}${pair("Deaths", (r, c) => html`<div data-draw="tally" data-n="${r.deaths.length}" data-color="${c}"></div>`)}${pair("Failed attempts", (r, c) => html`<div data-draw="tally" data-n="${wipes(r)}" data-color="${c}"></div>`)}
 ${bossesOf(A).filter((x) => win(A, x) && win(B, x)).map((x, i) => pair(`${shortName(x)}, winning attempt`, (r, c, s) => pencilBar(win(r, x)! / Math.max(win(A, x)!, win(B, x)!), clock(win(r, x)!), s + i * 3 + 3, c)))}
@@ -111,7 +111,7 @@ const facts = (s: Stats) => html`<dl class="facts">${[["Runs", whole(s.runs)], [
 const records = (s: Stats) => (s.records.length ? html`<div class="wrap sec">${tape("Records")}<dl class="recs">${s.records.map((r) => html`<div><dt>${r.what}</dt><dd class="s">${r.value}</dd><dd>${r.where}</dd></div>`)}</dl></div>` : "");
 /** Two finished runs of the same kind can stand side by side, public or not. */
 const pairs = (runs: Full[]) => { const seen = new Map<string, Full>(), out: [Full, Full][] = [], done = new Set<string>(); for (const s of runs) { if (s.run.live) continue; const k = [s.server_id, s.run.place, s.run.players.length, s.run.version, s.run.difficulty].join("|"), first = seen.get(k); if (first && !done.has(k)) { out.push([first, s]); done.add(k); } else if (!first) seen.set(k, s); } return out; };
-const runList = (runs: Full[], v: View, title: string) => html`<div class="wrap sec">${tape(title)}${runs.map((s) => runRow(s, v))}${pairs(runs).map(([a, b]) => html`<p class="gap"><a class="act ln" href="/r/${a.address}/compare?with=${b.address}">Compare the last two: ${a.run.place}</a></p>`)}</div>`;
+const runList = (runs: Full[], v: View, title: string) => html`<div class="wrap sec">${tape(title)}${runs.map((s) => runRow(s, v))}${pairs(runs).map(([a, b]) => html`<p class="gap"><a class="act ln" href="/run/${a.address}/compare?with=${b.address}">Compare the last two: ${a.run.place}</a></p>`)}</div>`;
 const secret = (whose: string) => html`<div class="wrap"><p class="note">Anyone with ${whose} address can see this page. The runs on it don't link back here.</p></div>`;
 
 export interface Person { address: string; realm: string; runs: (Full & { slot: number })[]; seen: Seen[] }

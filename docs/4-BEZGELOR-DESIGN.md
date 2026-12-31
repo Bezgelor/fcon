@@ -1,5 +1,10 @@
 # FCON in Bezgelor: exact design
 
+**This is how it was planned. What was built differs in names and in one point** (Jason, December 31): Bezgelor's part knows nothing about FCON.
+It's a feed anyone can read, its settings are called `RUN_FEED_…`, its tables `run_feed_…`, and its own document is `docs/design/run-feed.md`
+there. It doesn't ask FCON for addresses: a page's address is the id in the feed, and the portal links to it with `RUN_FEED_VIEWER`, for us
+`https://fcon.bezgelor.com/{kind}/{id}`.
+
 **Status: December 30, 2026. Being built. The performance work read sections 1 and 2 and agrees with them; its corrections are in here.
 Sections 3 and 4 are new since then: clients now read, and Bezgelor sends nothing.**
 Read against Bezgelor `main` at `3211739aee`. The protocol is in [`protocol`](../protocol/README.md), the reasons are in [`2-SPEC.md`](2-SPEC.md).

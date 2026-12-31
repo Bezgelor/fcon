@@ -1,26 +1,27 @@
 # FCON in Bezgelor: exact design
 
-**Status: December 30, 2026. Read by the performance work, which agrees with the approach. Its corrections are in here. Being built.**
-Read against Bezgelor `main` at `3211739aee`. The protocol is in [`fcon/protocol`](../../fcon/protocol/README.md), the reasons are in [`2-SPEC.md`](2-SPEC.md).
+**Status: December 30, 2026. Being built. The performance work read sections 1 and 2 and agrees with them; its corrections are in here.
+Sections 3 and 4 are new since then: clients now read, and Bezgelor sends nothing.**
+Read against Bezgelor `main` at `3211739aee`. The protocol is in [`protocol`](../protocol/README.md), the reasons are in [`2-SPEC.md`](2-SPEC.md).
 
 ## In short
 
 - **The zone only takes notes.** Where health really changes, it adds one small tuple to a list in its own process. Once a tick it
   sends the list to another process and forgets it. It never waits, never asks, and never learns whether FCON is there.
-- **Everything else happens outside the zone:** names, opt-outs, JSON, packing, the database, and the network.
+- **Everything else happens outside the zone:** names, opt-outs, JSON, the database, and whoever reads.
 - **Dungeons, expeditions, and world bosses** (Jason, December 30: "They're in, please. We can always tune and adjust.").
 - **Off means off.** Without a key in the settings no process starts. In the open world a zone takes notes only about a fight with a
   world boss. World bosses have a switch of their own, so they can be turned off without touching the rest.
 
 ```
-zone process ──one bundle a tick──▶ Run ──one packed batch a second──▶ Outbox ──▶ outbox database ──▶ Sender ──HTTPS──▶ FCON
- (notes only)   bounded, may drop   (one per run)                       (one insert     (its own)        (one per run)
-                                                                         for all runs)
+zone process ──one bundle a tick──▶ Run ──one batch a second──▶ Outbox ──▶ its own database ──▶ feed ◀──HTTPS── FCON and other clients
+ (notes only)   bounded, may drop   (one per run)                (one insert     (the last days)   (a few readers
+                                                                  for all runs)                     at a time)
 ```
 
 ## 1. What the zone does
 
-New module `BezgelorWorld.Runs.Notes`. It uses the process dictionary, as `Zone.SlowMessages` does, so no function has to pass a new
+New module `Bezgelor.Runs.Notes`. It uses the process dictionary, as `Zone.SlowMessages` does, so no function has to pass a new
 state around.
 
 **Start.** `load_spawns` asks once whether FCON is on, and sets a flag:
@@ -110,43 +111,46 @@ One slow name lookup or one big batch then holds up only its own run, and a brok
    instance's own data says who its bosses are (`Place.bosses/1`, which loot uses too). It's `won` when all its bosses are dead,
    `wiped` when no player is left standing, and `reset` when the bosses are out of combat. It doesn't use `encounter_engaged`:
    not every boss has it, and some creatures can go in and out of combat many times a minute. A fight shorter
-   than 3 seconds without a death is thrown away.
-4. **Packs one batch a second for each run**, in the protocol's own form, with gzip. The outbox process writes them with one insert for all runs.
+   than 3 seconds without a death is left out by FCON, so nothing has to be held back here.
+4. **Hands over one batch a second,** in the protocol's own form. The outbox process writes them with one insert for all runs.
 5. **Ends a run** when nobody has been inside for 5 minutes, when the instance goes, or after 12 hours. A world boss's run ends one minute after the boss
    dies, or 5 minutes after the last hit on it. Several tries in that time are one run. It watches the zone's
    process: if that crashes, the run gets a `gap` and an `end`.
 
-After a restart of Bezgelor, runs that were still open in the outbox get their `end`.
+If the run's process itself crashes, or Bezgelor restarts, that run just stops. Clients close it after 5 quiet minutes and show it as cut off. An `end`
+made up later would claim to know more than it does.
 
 **Never more than:** the waiting notes (`max_waiting`), and 1 MB for each batch. When the database is slow, the outbox falls behind,
 each run's counter fills up, and its zone starts dropping. Memory stays bounded, and no zone notices.
 
 ## 3. The outbox: a database of its own
 
-`BezgelorRuns.Repo`, database `bezgelor_runs`, pool of 2, with `synchronous_commit = off`, because it may share its disk
-and write-ahead log with the main database. It holds nothing worth a backup: letters on their way, no more.
+`Bezgelor.Runs.Repo`, a database of its own with a small pool of its own and `synchronous_commit = off`, because it may share its disk
+and write-ahead log with the main database. It holds nothing worth a backup.
 
-| Table | Fields |
-|---|---|
-| `runs` | `id` (the run's UUID), `state`, `next` (first batch FCON hasn't confirmed), `written`, `bytes`, `started_at`, `ended_at` |
-| `letters` | `run_id`, `number`, `events`, `body` (the packed batch, storage `EXTERNAL`, so PostgreSQL doesn't pack it again), `tried`. Key: `run_id`, `number` |
+One table, `lines`: `seq` (bigint, the protocol's number), `run_id`, `n`, `body` (the line's text; PostgreSQL compresses it), `forever`, and `written_at`.
+One row is one second of one run. Ten runs at once are ten rows a second.
 
-One row here is one second of one run, already packed. Ten runs at once
-are ten rows a second. That's so few that confirmed rows can simply be deleted, one statement for each run every minute. Slices are
-worth it only if a measurement says so.
+- **One writer.** Only the outbox process inserts, one statement after the other, so a reader can never see a higher number before a lower one.
+- **The numbers start with the clock,** in milliseconds. If the database is lost or made anew, they still go up.
+- **Batches stay for 3 days, up to a size limit,** and the oldest go first. A client that's away for longer misses runs, and it can tell from the batch numbers.
+  `forget` and `renamed` lines stay for good.
+- **An opt-out** is stored in the main database first, so it can't be lost. The outbox then takes the player out of the lines it keeps, adds the `forget` line, and
+  holds a list of those ids. Every later batch is checked against it, because a run may not know yet.
 
-It also makes the numbers simple: the row's number **is** the batch number in the protocol, and the stored bytes are exactly the ones sent
-again after a failure. Nothing can be counted twice.
+When the database doesn't answer, the outbox keeps a small backlog, then tells the runs to wait. They keep at most 30 batches each and then drop events and say `gap`.
 
-**Limits:** one for each run and one for the whole outbox, in bytes. A run over its limit is given up, the oldest run first. Both numbers stay
-open until they're measured.
+## 4. The feed
 
-## 4. The sender
+An HTTP listener of its own in `bezgelor_api`, like the private handoff listener. It isn't started without the key. It listens on 127.0.0.1 unless told otherwise,
+and the live web server needs one more route to it. That route is a step of the release.
 
-One small process for each run that has letters, at most 8 at once. It sends the lowest number, waits for the answer, and
-goes on. Retries, giving up, and `Retry-After` follow the protocol's table. It uses `Req`, with a pool of its own.
-
-With a `401` it stops everything and logs one clear line. After a day without an answer it gives up on the waiting runs.
+- `GET /hello` and `GET /feed`, as in the protocol. Anything else is a 404.
+- **Reading touches only the outbox's database,** never a zone and never the main database. A waiting reader costs one sleeping process. It wakes when the outbox has
+  written something, and doesn't poll the database.
+- **Limits from the first version on:** one key, compared in constant time. 4 readers at once. About 1 MB for each answer. 25 seconds of waiting. 10 requests a second from one
+  address, and 32 connections in all.
+- Keys for each client, and rules for them, come before anybody but FCON gets a key ([ticket 1](https://github.com/Bezgelor/fcon/issues/1)).
 
 ## 5. Players: names, addresses, and saying no
 
@@ -154,17 +158,20 @@ In the **main** database, because these have to survive and belong in its backup
 
 | Table | Fields |
 |---|---|
-| `fcon_people` | `account_id`, `who` (random UUID), `opted_out_at`, `page`, `api` |
+| `fcon_people` | `account_id`, `who` (random UUID), `opted_out_at`, `forget` (ids that aren't in the feed's `forget` lines yet), `page`, `api` |
+| `fcon_characters` | `character_id`, `account_id`, `name` as it was last sent |
 | `fcon_guilds` | `guild_id`, `who`, `page`, `api` |
-| `fcon_runs` | `id`, `world_id`, `difficulty`, `started_at`, `leader_account_id`, `account_ids`, `page`, `public` |
+| `fcon_runs` | `id`, `world_id`, `place`, `difficulty`, `started_at`, `leader_account_id`, `account_ids`, `page`, `api`, `public` |
 
-- **Saying no** (portal, Settings): from that moment the run's process sends the player with class and role only. Batches of theirs that wait and
-  were never tried are repacked without `who`, `name`, and `guild`. Then `DELETE players/{who}` clears the older runs. It's retried until FCON says yes.
-- **Account closed or a player asks for deletion:** the same steps.
+None of them has a foreign key, so creating them takes no lock on accounts, characters, or guilds.
+
+- **Saying no** (portal, Settings): from that moment the player is sent with class and level only. The feed says `forget`, and every client clears its older runs.
+- **Account closed:** the same steps. A look every few minutes finds those, and also characters that were renamed or deleted since they were last sent. That way no other part of
+  Bezgelor has to remember to say so.
 - **Portal, "My runs":** the player's page, their guild's page, and their last runs with links. The leader of the group can make a run public. Anyone
   in the group can take that back.
-- **Before the first run is sent:** a section in the privacy policy, a news item, and one line in game at the first dungeon
-  after the change. A setting `FCON_START` holds back sending until a date we've announced.
+- **Before the first run is recorded:** a section in the privacy policy, a news item, and one line in game at the first dungeon
+  after the change. A setting `FCON_START` holds back recording until a date we've announced.
 
 ### World bosses are different here
 
@@ -179,14 +186,15 @@ In the **main** database, because these have to survive and belong in its backup
 
 | Variable | Meaning |
 |---|---|
-| `FCON_URL`, `FCON_KEY` | Both unset: nothing starts. One without the other stops the server at start, as with Discord |
+| `FCON_KEY`, `FCON_DATABASE_URL` | The feed's key and its database. Both unset: nothing starts. One without the other stops the server at start, as with Discord |
+| `FCON_LISTEN` | Where the feed listens. 127.0.0.1 and a port of its own when it isn't set |
+| `FCON_URL` | FCON's address, for the links in the portal. Without it there are none |
 | `FCON_START` | Don't take notes before this time |
 | `FCON_WORLD_BOSSES` | `false` leaves world bosses out. On when it isn't set |
-| `FCON_DATABASE_URL` | The outbox |
 
 An administrator can switch note-taking off while the server runs, for everything or for world bosses alone. Running zones stop at their next tick.
 
-**Shown on `/admin/metrics` and in alerts:** waiting, dropped, letters in the outbox, oldest letter, and answers other than `200`.
+**Shown on `/admin/metrics` and in alerts:** runs going on, notes waiting and dropped, the outbox's size, and when a client last read.
 
 ## 7. Tests, in this order
 
@@ -195,12 +203,12 @@ An administrator can switch note-taking off while the server runs, for everythin
 2. **Numbers agree:** the sum of the hits in a run equals the health the units really lost.
 3. **Off is off:** the same fight with and without FCON sends the same packets to the players.
 4. **The run's process:** gaps, crashes, killed in the middle of a fight, restarts, a slow database, and a run nobody finishes. Every batch passes `schema.json`.
-5. **Sender:** against a real FCON on the same machine, with FCON stopped and started mid-run.
+5. **Feed:** read by a real FCON on the same machine, with FCON stopped and started mid-run. Two readers get the same lines. No answer skips a number while the outbox writes.
 6. **World boss:** the simulator's raid group against a world boss, Kraggar for one: his script brings
    clouds that hit many people, and those hits have to be in the run. Other players fight something else close by. Their hits don't show up in the run. A healer
    who never hits the boss does. Two bosses at once make two runs.
-7. **Cost:** the encounter simulator, then a crowd on a test machine, in instances and at a world boss, once off, once on, once with FCON unreachable, and once with the
-   outbox stopped. Compared: tick time, message queues, memory, and character saves.
+7. **Cost:** the encounter simulator, then a crowd on a test machine, in instances and at a world boss, once off, once on, once with nobody reading, and once with the
+   outbox's database stopped. Compared: tick time, message queues, memory, and character saves.
 
 **It doesn't ship if it's measurably slower.** The same build runs twice with FCON off, and that gives the spread. With FCON on, the zone's tick and delay (p95) must stay within that
 spread, or within 2% if the spread is smaller. The same goes for "off" against a build without this change.

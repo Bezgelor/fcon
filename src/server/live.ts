@@ -8,10 +8,10 @@ import { MADE, stream } from "./sample.ts";
 /** What a page gets while it's open: the whole run once, then only what's new. */
 export type Tell = (event: "run" | "more" | "over", data: unknown) => void;
 interface Open { id: string; address: string; b: RunBuilder; next: number; watchers: Map<Tell, { health: number }> }
-export type Answer = { status: 200; next: number; address: string } | { status: 409; next: number } | { status: 410 } | { status: 422; error: string; line?: number };
 export interface Now { kind: "live" | "replay" | "sample"; address?: string; run: Run; at: number; speed: number; when: string }
 
-export const QUIET_MINUTES = 5, SPEED = 10;
+export const QUIET_MINUTES = 5, SPEED = 10, MOST_BATCH = 1024 * 1024;
+const LOST_MINUTES = 60;
 const REST = 15;
 
 /** The runs that are going on, kept in memory. If FCON restarts, they're put together again from their batches. One FCON at a time. */
@@ -19,6 +19,8 @@ export class Live {
   private readonly db: Store;
   private readonly open = new Map<string, Open>();
   private readonly turn = new Map<string, Promise<unknown>>();
+  /** When we last had everything a server had to say. */
+  private readonly current = new Map<string, number>();
   private playing: { run: Run; kind: "replay" | "sample"; when: string; since: number } | undefined;
   constructor(db: Store) { this.db = db; }
 
@@ -41,29 +43,37 @@ export class Live {
     return o;
   }
 
-  take(server: Server, key: string, n: number, text: string): Promise<Answer> {
+  /**
+   * A batch from a server's feed. One that's here already changes nothing, so a feed can be read again from any place.
+   * Returns what's wrong with it, if anything: the run ends then, where the last good batch left it.
+   */
+  take(server: Server, key: string, n: number, text: string): Promise<string | undefined> {
     const k = `${server.id}/${key}`;
     return this.inTurn(k, async () => {
       let o = this.open.get(k);
       if (!o) {
         const row = await this.db.byKey(server.id, key);
-        if (row && n < row.next) return { status: 200, next: row.next, address: row.address };
-        if (row && row.state !== "live") return { status: 410 };
+        if (row && row.state !== "live") return;
         if (row) o = await this.load(row);
       }
       const next = o?.next ?? 0;
-      if (n < next) return { status: 200, next, address: o!.address };
-      if (n > next) return { status: 409, next };
+      if (n < next) return;
+      if (n > next) {
+        // Without its beginning, a run can't be read. That's normal for one that began before this server's feed does.
+        if (!o) return;
+        await this.cut(o, k);
+        return `Batch ${next} is missing.`;
+      }
       const b = o?.b ?? new RunBuilder(server);
       let who = false;
       try {
+        if (Buffer.byteLength(text) > MOST_BATCH) throw new BadStream("It's too large.");
         readBatch(text).forEach((e, i) => { try { b.push(e); } catch (x) { throw x instanceof BadStream ? wrong(i, x.message) : x; } who ||= e.e === "player" || e.e === "guild"; });
         if (n === 0 && b.run().startedAt > Date.now() + 600_000) throw wrong(0, "The run starts in the future.");
       } catch (x) {
         if (!(x instanceof BadStream)) throw x;
-        // The sender gives up on this run now, so it ends where the last good batch left it.
         if (o) { this.open.delete(k); const row = await this.db.byKey(server.id, key); if (row) await this.cut(await this.load(row), k, o.watchers); }
-        return { status: 422, error: x.message, line: x.line };
+        return `${x.line ? `Event ${x.line}: ` : ""}${x.message}`;
       }
       let kept: { id: string; address: string };
       try { kept = await this.db.keep(server.id, key, n, text, b, who); } catch (x) { this.open.delete(k); this.tellAll(o, true); throw x; }
@@ -71,7 +81,6 @@ export class Live {
       o.next = n + 1;
       this.tellAll(o, b.over);
       if (b.over) this.open.delete(k);
-      return { status: 200, next: o.next, address: o.address };
     });
   }
   private async cut(o: Open, k: string, watchers = o.watchers): Promise<void> {
@@ -82,17 +91,27 @@ export class Live {
     this.open.delete(k);
     for (const tell of watchers.keys()) tell("over", {});
   }
-  /** Ends the runs nobody has heard from. */
+  /** We have everything this server has to say up to now. */
+  upToDate(server: string): void { this.current.set(server, Date.now()); }
+  /** Ends the runs nobody has heard from. While we can't reach their server or are still catching up, they may well be going on, so they get an hour. */
   async sweep(minutes = QUIET_MINUTES): Promise<void> {
-    for (const row of await this.db.quiet(minutes)) { const k = `${row.server_id}/${row.key}`; await this.inTurn(k, async () => this.cut(await this.load(row), k)); }
+    for (const row of await this.db.quiet(minutes)) {
+      if (Date.now() - (this.current.get(row.server_id) ?? 0) > 60_000 && row.quiet < LOST_MINUTES) continue;
+      const k = `${row.server_id}/${row.key}`;
+      await this.inTurn(k, async () => this.cut(await this.load(row), k));
+    }
   }
   /** After an opt-out. What's in memory has to forget as well. */
-  async forget(server: Server, who: string): Promise<void> {
+  forget(server: Server, who: string): Promise<void> { return this.everywhere(server, () => this.db.forget(server.id, who), (b) => b.forget(who)); }
+  /** A character has another name, or is gone (`now` is undefined). */
+  rename(server: Server, who: string, was: string, now?: string): Promise<void> { return this.everywhere(server, () => this.db.rename(server.id, who, was, now), (b) => b.rename(who, was, now)); }
+  async setPublic(server: Server, key: string, on: boolean): Promise<void> { await this.db.setPublic(server.id, key, on); }
+  private async everywhere(server: Server, kept: () => Promise<void>, open: (b: RunBuilder) => void): Promise<void> {
     // Every run of this server waits, so no batch slips in between the two.
     let go = () => {};
     const done = new Promise<void>((r) => { go = r; }), mine = [...this.open.keys()].filter((k) => k.startsWith(server.id + "/"));
     await Promise.all(mine.map((k) => new Promise<void>((here) => void this.inTurn(k, async () => { here(); await done; }))));
-    try { await this.db.forget(server.id, who); for (const k of mine) this.open.get(k)?.b.forget(who); } finally { go(); }
+    try { await kept(); for (const k of mine) { const o = this.open.get(k); if (o) open(o.b); } } finally { go(); }
     this.playing = undefined;
   }
 

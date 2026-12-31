@@ -1,64 +1,99 @@
-# FCON stream protocol, version 1
+# FCON feed, version 1
 
-**Draft, December 30, 2026. FCON receives this, but no game server sends it yet, so details can still change.**
+**Draft, December 30, 2026. FCON reads this, but no game server offers it yet, so details can still change.**
 
-A WildStar server uses this to send its dungeons, expeditions, and world boss fights to FCON while they're being played. It's JSON over
-HTTPS, so a sender can be written in any language. You don't need code from FCON or from any other server project.
+A WildStar server uses this to offer its dungeons, expeditions, and world boss fights while they're being played. It's JSON over HTTPS that
+clients come and read. FCON is one of them. You can write either side in any language, and you don't need code from FCON or from any server project.
 
-- [`schema.json`](schema.json) defines every event (JSON Schema 2020-12). Use it to check your sender's output.
-- [`example.ndjson`](example.ndjson) is a short, complete, made-up run.
+- [`schema.json`](schema.json) defines every event (JSON Schema 2020-12). Use it to check your server's output.
+- [`example.ndjson`](example.ndjson) is a short, complete, made-up run, one event on each line.
+- [`pretend.ts`](../src/server/pretend.ts) has a complete feed in about 50 lines, and [`feed.ts`](../src/server/feed.ts) has a complete reader.
 
 "Must" is a rule. "Should" is strong advice.
 
 ## In short
 
-1. Your server gets a key from FCON. The key says which realm you are.
-2. When a group enters an instance, your sender makes up a new run id (a random UUID).
-3. About once a second, it sends what happened since the last time as one numbered batch.
-4. When the run ends, it sends the `end` event. That's all.
+1. The server keeps one list. Every line in it has a number, and the numbers only go up.
+2. When a group enters an instance, the server makes up a new run id (a random UUID). About once a second, it adds a line with what happened in that run.
+3. A client asks for everything after the last number it has. If there's nothing yet, the server waits a little before it answers.
+4. The server doesn't know or care how far each client is. A client that was away asks from where it stopped.
 
-## Sending a batch
+## Reading
 
 ```
-POST https://fcon.example/stream/v1/runs/{run id}/batches/{number}
-Authorization: Bearer <your key>
-Content-Type: application/x-ndjson
-Content-Encoding: gzip
+GET https://game.example/fcon/feed?after={number}&wait=20
+Authorization: Bearer <the key>
+Accept-Encoding: gzip
 ```
 
-- The body is one JSON object on each line, in UTF-8. Gzip is optional, but please use it.
-- Batches are numbered from 0, without gaps. Send one batch of a run at a time, and wait for its answer.
-- Batch 0 starts with the `run` event and has at least one `player`.
-- While a run is quiet, send a batch with a `beat` event every 15 seconds.
+The answer is `200` with `application/x-ndjson`: one JSON object on each line, in UTF-8, with the lowest number first.
 
-| Answer | Meaning | What the sender does |
-|---|---|---|
-| `200` `{"next": 5, "page": "...", "api": "..."}` | Stored, or already had it | Sends batch 5 next. `page` and `api` are the run's addresses. You can show them to the group, so they can watch |
-| `400`, `413`, `422` `{"error": "...", "line": 3}` | The batch isn't valid | Logs it and gives up on this run. Sending it again won't help |
-| `401` | The key isn't known | Stops sending and tells the server's owner |
-| `409` `{"next": 3}` | Out of order | Goes on from batch 3, or gives up on the run if it no longer has it |
-| `410` | This run is over | Forgets the run |
-| `429`, `5xx`, or no answer | Busy or down | Sends the **same batch with the same number** again after 1, 2, 4, and then up to 60 seconds. With `Retry-After`, it waits that long |
+```
+{"seq":1798662731001,"run":"0b9f…","n":0,"events":[{"t":0,"e":"run",…},{"t":0,"e":"player",…}]}
+{"seq":1798662731002,"run":"0b9f…","n":1,"events":[{"t":900,"e":"hit",…}]}
+{"seq":1798662731003,"run":"0b9f…","public":true}
+```
 
-Sending a batch twice is harmless, because its number is the same.
+- `after` is the number of the last line the client has. `0` means everything the server still has.
+- `wait` is how many seconds the server may wait when there's nothing new. It answers as soon as there is. When the time is up, the answer is empty, and
+  the client asks again. The server may wait less than it was asked to, and never waits longer than 25 seconds.
+- One answer holds about 1 MB before packing, and always at least one line if there is one. When there's more, the client asks again at once.
+- The header `Feed-Latest` has the number of the newest line, so a client knows whether it has caught up.
+- `GET …/hello` answers `{"protocol": 1, "realm": "…", "project": "…", "latest": 1798662731003}`. Use it to test your setup.
 
-`GET /stream/v1/hello` with your key answers with your realm's name and the limits. Use it to test your setup.
+| Answer | What the client does |
+|---|---|
+| `200` | Keeps the lines, remembers the last number, and asks again |
+| `401` | The key isn't known. Tells its owner, and tries again once a minute at most |
+| `429`, `5xx`, or no answer | Asks again **from the same number** after 1, 2, 4, and then up to 60 seconds. With `Retry-After`, it waits that long |
+
+### Lines
+
+| Line | Meaning |
+|---|---|
+| `{"seq", "run", "n", "events"}` | Batch `n` of a run. A run's batches are numbered from 0, without gaps |
+| `{"seq", "run", "public"}` | `true`: the group made this run public. `false`: it's private again. Runs start private |
+| `{"seq", "forget"}` | A player said no. `forget` is their `who`. See [Players and their data](#players-and-their-data) |
+| `{"seq", "renamed", "was", "now"}` | A character of the player `renamed` (a `who`) has another name. Without `now`, the character is gone |
+
+A client leaves out lines it doesn't understand.
+
+### Rules for the server
+
+- **Numbers only go up,** also when the list is lost or begins again. An easy way: start with the current time in milliseconds. They stay below 2^53.
+- **A line is in the list before a client sees a higher number.** If several parts of your server write at once, a client could otherwise skip one.
+  The easy way is one writer.
+- Batch 0 starts with the `run` event and has at least one `player`. A batch is at most 1 MB before packing.
+- While a run is quiet, add a batch with a `beat` event every 15 seconds.
+- Keep batches for at least a day. A client that's away longer misses runs. **Keep `forget` and `renamed` lines for good:** they're few and small, and a
+  client that was away for a month still needs them.
+- Limit how many clients read at once, and how much one answer holds.
+
+### Rules for clients
+
+- **Keep the number together with the data,** or after it. Reading a line twice must change nothing: skip a batch whose run and number you have.
+- **`forget` and `renamed` are orders.** A client must carry them out in everything it keeps, copies included.
+- If a batch is missing, the run ends for you where it was. The next lines are still good.
+- A run that's quiet for 5 minutes is over, but only if you've caught up. While the server can't be reached, its runs may be going on.
+- Keep the key secret. It opens every run, also the private ones.
 
 ### Limits
 
+FCON reads runs within these limits:
+
 | What | Limit |
 |---|---|
-| One batch | 1 MB unpacked |
-| Batches | 2 a second for each run, more while catching up |
+| One batch | 1 MB before packing |
 | Players | 200 in a run |
+| Units and abilities | 10,000 of each in a run |
+| Attempts | 500 in a run |
 | Length | 12 hours |
-| Silence | After 5 minutes without a batch, the run is closed and shown as cut off |
 
 ## Never slow the game down
 
-- Collect and send outside the code that runs the fight. A fight must never wait for FCON.
-- Keep a limited backlog. When it's full, throw events away and send a `gap` event, so the page can say that something is missing.
-- If FCON is down for long, give up on the run. The game matters more.
+- Collect and store outside the code that runs the fight. A fight must never wait for the feed.
+- Keep a limited backlog. When it's full, throw events away and add a `gap` event, so the page can say that something is missing.
+- Clients read what's stored. No request of theirs should reach the code that runs the fight.
 
 ## Events
 
@@ -87,6 +122,7 @@ Introduce a player, guild, unit, or ability before you use it.
 - `started` is the time the run began, like `2026-12-30T20:12:11Z`.
 - `version` is your server's version, not the game client's. Runs are only compared within one version.
 - `fight` is a number you choose, new for each attempt. Several bosses can be in one fight, and two fights can overlap.
+- You don't have to hold back a `pull` until you're sure. FCON leaves out a fight that's `reset` within 3 seconds and in which nobody died.
 - A player's `guild` is the id from a `guild` event. `who` is explained under [Players and their data](#players-and-their-data).
 - `class` is one of `warrior`, `engineer`, `esper`, `medic`, `stalker`, and `spellslinger`. `role` is `tank`, `healer`, or `damage`.
 
@@ -103,7 +139,7 @@ Introduce a player, guild, unit, or ability before you use it.
 | `phase` | `fight`, `name` |
 | `alive` | `id`: a dead player is back |
 | `leave` | `id`: a player left the run |
-| `public` | `on`: `true` makes the run public from now on, `false` makes it private again. Runs start private |
+| `public` | `on`: the same as the line `public`, for a server that knows it while the run is going on |
 | `gap` | `lost`: how many events you had to throw away, if you know |
 | `beat` | nothing. "Still here" |
 
@@ -125,38 +161,37 @@ Introduce a player, guild, unit, or ability before you use it.
 - `name` and `guild` are optional. Send them only if your players know about it and can say no. Everyone who can open a run sees them.
 - If a player has said no to FCON, still send the player, with class and role but without `who`, `name`, and `guild`.
 - A guild has a `who` as well, by the same rules: it means nothing outside your project, and it stays the same when the guild's name changes.
-- When a player says no later, send `DELETE /stream/v1/players/{who}` with your key. FCON then takes their `who`, `name`, and
-  `guild` out of every run your server sent, and answers `204`, also when it knew nothing about them. Without a `who`, FCON
-  can't find a player again, so don't send `name` or `guild` without it.
-- Tell your players what you send. They should find it before their first run is sent.
+- When a player says no later, add a line `{"seq": …, "forget": "<their who>"}`. Every client then takes their `who`, `name`, and `guild` out of every run of
+  yours it has. From then on, that `who` must not be in any line, so take it out of the batches you still keep, too. If they change their mind, they get
+  a new `who`. Without a `who`, a client can't find a player again, so don't send `name` or `guild` without it.
+- When a character is renamed or deleted, add a `renamed` line. The player's other characters stay as they are.
+- Tell your players what you send. They should find it before their first run is in the feed.
 
-## Addresses, and making runs public
+## FCON's addresses, for your own site
 
 FCON has no accounts. Every player, guild, and run has a page with a secret address, and the same data as JSON at a second
 address. Whoever has an address can read what's there. Your project hands addresses out where people are signed in: a player's to
 that player, a guild's to its members, and a run's to its group.
 
-| Request, with your key | Answer |
+Your site asks FCON for them, with the same key that FCON uses to read your feed. Other clients don't need this part.
+
+| Request, with `Authorization: Bearer <the key>` | Answer |
 |---|---|
-| `PUT /stream/v1/players/{who}` | `200` `{"page": "https://fcon.example/p/…", "api": "https://fcon.example/api/v1/players/…"}`. Always the same address for the same player. It works before their first run too |
-| `PUT /stream/v1/guilds/{who}` | The same, for a guild |
-| `PUT /stream/v1/runs/{run id}/public` with `{"on": true}` or `{"on": false}` | `204`, or `404` when there's no such run. While a run is going on, you can also send a `public` event |
-| `DELETE /stream/v1/players/{who}` | `204`. The player said no, see above. Their page is gone too |
+| `PUT https://fcon.example/server/v1/players/{who}` | `200` `{"page": "https://fcon.example/p/…", "api": "https://fcon.example/api/v1/players/…"}`. Always the same address for the same player. It works before their first run too |
+| `PUT …/server/v1/guilds/{who}` | The same, for a guild |
+| `GET …/server/v1/runs/{run id}` | The same, for a run. `404` when FCON hasn't read it yet |
 
 Your project decides who may make a run public. We suggest the group's leader, and that anyone in the group can undo it.
 
 ## Keeping it compatible
 
-- FCON ignores fields and kinds it doesn't know. A sender should ignore fields it doesn't know in answers.
-- New optional fields and kinds can be added to version 1. A change that would break a sender gets a new version in the
-  address, and both work side by side for a while.
+- A client ignores fields, kinds, and lines it doesn't know.
+- New optional ones can be added to version 1. A change that would break a client gets a new version and a new address, and both work
+  side by side for a while.
 - To try something of your own, start its name with `x_`.
 
 ## Try it by hand
 
 ```sh
-gzip -c example.ndjson | curl --data-binary @- \
-  -H "Authorization: Bearer $FCON_KEY" \
-  -H "Content-Type: application/x-ndjson" -H "Content-Encoding: gzip" \
-  "https://fcon.example/stream/v1/runs/$(uuidgen)/batches/0"
+curl --compressed -H "Authorization: Bearer $KEY" "https://game.example/fcon/feed?after=0"
 ```

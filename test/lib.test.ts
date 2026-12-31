@@ -67,6 +67,12 @@ test("a broken-off stream ends where it was, without counting as a wipe", () => 
   const r = b.run(); assert.ok(!r.live && r.missing && !r.finished && !r.attempts[0].going); assert.equal(wipes(r), 0); assert.equal(oneLiner(r), "Not finished."); assert.equal(r.attempts[0].length, 8);
 });
 
+test("a fight that's over at once is no attempt", () => {
+  const pull = (t: number, fight: number, name = "Aethros") => ({ t, e: "pull", fight, name, units: ["u1"] }), over = (t: number, fight: number, result = "reset") => ({ t, e: "over", fight, result, left: 90 });
+  const r = build([...START, pull(1000, 1), over(3900, 1), pull(5000, 2), over(8000, 2), pull(9000, 3), pull(9500, 4), { t: 9600, e: "death", id: "p1" }, over(9900, 3), over(10_000, 4), pull(11_000, 5), over(11_500, 5, "wiped")]).run();
+  assert.deepEqual(r.attempts.map((a) => [a.start, a.no]), [[5, 1], [9.5, 2], [11, 3]]); assert.deepEqual(r.deaths.map((d) => d.attempt), [1], "the death still belongs to its fight");
+});
+
 test("a live page ends up with the same run as a page opened later", () => {
   const events = stream(MADE[1], NOW), b = new RunBuilder(from);
   let page: Run | undefined, seen = 0;

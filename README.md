@@ -1,8 +1,8 @@
 # FCON
 
 FCON shows players what happened in their dungeon and expedition runs, while they're being played and afterward. This is its
-website: an Express app with a PostgreSQL database. The plan is in [the spec](../docs/runs/2-SPEC.md). It lives in this branch
-until it gets a repository of its own.
+website: an Express app with a PostgreSQL database. It reads runs from a game server's feed, and it's one client of that feed among several.
+The plan is in [the spec](docs/2-SPEC.md).
 
 ## Try it
 
@@ -28,13 +28,14 @@ The tests create a database of their own there and drop it at the end. Without t
 
 | Where | What |
 |---|---|
-| `protocol` | How game servers stream runs to FCON, in any language. The receiver checks every event against `schema.json` |
-| `src/lib/build.ts` | Turns a stream into a run, a few events at a time |
+| `protocol` | How a game server offers its runs, in any language, and how a client reads them. FCON checks every event against `schema.json` |
+| `src/server/feed.ts` | Reads the feeds of all servers |
+| `src/lib/build.ts` | Turns events into a run, a few events at a time |
 | `src/lib/play.ts` | A run at any moment, what a live page gets, and a run without names for the front page |
 | `src/lib` | The rest: the sentences, the numbers, and the drawings. No server or browser code, so both use the same files |
 | `src/server/live.ts` | The runs that are going on, and who's watching |
 | `src/server` | Pages, the API, and the database |
-| `src/server/pretend.ts` | The pretend game server. It uses the protocol like a real one |
+| `src/server/pretend.ts` | The pretend game server. Its feed is the smallest complete example of the protocol |
 | `src/client` | Draws what depends on the width of the page, and follows a live run |
 | `migrations` | Database changes, applied in order when the server starts |
 | `deploy` | [Running it on a server](deploy/README.md) |
@@ -65,7 +66,9 @@ A run's page never links to its players or guilds. Only the game server's projec
 | `FCON_HOST`, `FCON_PORT` | `127.0.0.1`, `4680` | Where it listens |
 | `FCON_BASE_URL` | `http://localhost:4680` | Its public address |
 | `FCON_PROXIES` | `0` | How many proxies stand in front of it |
-| `FCON_DEMO` | off | Accepts a key everybody knows. Refuses to start if the site could be reached from outside |
+| `FCON_DEMO` | off | Reads the pretend server, with a key everybody knows. Refuses to start if the site could be reached from outside |
+
+Game servers aren't settings. They're in the database: [adding one](deploy/README.md#a-game-server).
 
 ## Fonts
 

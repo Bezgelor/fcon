@@ -8,6 +8,8 @@ const CLASS: Record<string, string> = { warrior: "Warrior", engineer: "Engineer"
 const ROLE: Record<string, Role> = { tank: "Tank", healer: "Healer", damage: "Damage" };
 /** The last hit within ten seconds before a death counts as its cause, when the server doesn't say. */
 const CAUSE_BEFORE = 10;
+/** A fight shorter than this in which nobody died and nothing was decided is left out, in seconds. */
+const BRIEF = 3;
 /** A dungeon group is small, but a world boss draws a crowd. */
 export const MOST_PLAYERS = 200;
 const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000 };
@@ -84,6 +86,8 @@ export class RunBuilder {
         const f = this.fights.get(e.fight) ?? bad("This fight isn't going on.");
         this.close(f, t, { won: e.result === "won", left: e.result === "won" ? 0 : Math.ceil(e.left), ...(e.result === "reset" ? { reset: true } : {}) });
         this.fights.delete(e.fight);
+        // Somebody pulled by accident and it was over at once. That's no attempt.
+        if (e.result === "reset" && f.a.length < BRIEF) this.drop(f.a);
         break;
       }
       case "hit": {
@@ -163,6 +167,16 @@ export class RunBuilder {
   /** A player said no: only class and role stay. */
   forget(who: string): void { this.people.forEach((p, i) => { if (p.who === who) { p.who = p.guild = undefined; const q = this.r!.players[i]; delete q.name; delete q.guild; } }); }
 
+  /** A character has another name now, or is gone. */
+  rename(who: string, was: string, now?: string): void { this.people.forEach((p, i) => { const q = this.r!.players[i]; if (p.who !== who || q.name !== was) return; if (now) q.name = now; else { delete q.name; delete q.guild; } }); }
+
+  private drop(a: Attempt): void {
+    const r = this.r!, i = r.attempts.indexOf(a);
+    if (r.deaths.some((d) => d.attempt === i)) return;
+    r.attempts.splice(i, 1);
+    for (const d of r.deaths) if (d.attempt > i) d.attempt--;
+    for (const x of r.attempts) if (x.boss === a.boss && x.no > a.no) x.no--;
+  }
   private fight(...ids: (string | undefined)[]): Fight | undefined {
     let open: Fight | undefined;
     for (const f of this.fights.values()) { if (ids.some((i) => i !== undefined && f.units.has(i))) return f; open = f; }

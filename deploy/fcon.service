@@ -28,7 +28,7 @@ ProtectProc=invisible
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictSUIDSGID=yes
 CapabilityBoundingSet=
-# Caddy and the database are on this machine. It has no reason to call anyone else.
+# Caddy and the database are on this machine. Game servers are added by hand (deploy/README.md), so FCON can never be talked into calling anyone else.
 IPAddressDeny=any
 IPAddressAllow=localhost
 InaccessiblePaths=-/etc/dred -/etc/dred-private -/var/lib/dred -/etc/dred-signer -/var/lib/dred-signer -/run/dred-signer -/var/lib/forgejo -/etc/forgejo

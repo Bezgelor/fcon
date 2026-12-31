@@ -8,7 +8,7 @@ export interface Config {
   /** Made-up runs and a key everybody knows. Only allowed on this computer. */
   demo: boolean;
 }
-export const DEMO_KEY = "fcon_demo-key-for-this-computer-only";
+export const DEMO_KEY = "fcon_demo-key-for-this-computer-only", DEMO_FEED = "http://127.0.0.1:4681/";
 
 export function readConfig(env: NodeJS.ProcessEnv): Config {
   const host = env.FCON_HOST ?? "127.0.0.1", port = Number(env.FCON_PORT ?? 4680), demo = env.FCON_DEMO === "1";

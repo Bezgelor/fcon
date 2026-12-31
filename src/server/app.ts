@@ -2,15 +2,14 @@ import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
-import { MOST_PLAYERS } from "../lib/build.ts";
 import { Api } from "./api.ts";
 import type { Config } from "./config.ts";
 import { KEEP_DAYS, type Row, type Server, type Store } from "./db.ts";
-import type { Live } from "./live.ts";
+import { WHO } from "./feed.ts";
+import { MOST_BATCH, type Live } from "./live.ts";
 import * as pages from "./pages.ts";
 
-export const MAX_BATCH = 1024 * 1024;
-const ADDRESS = /^[\w-]{22}$/, WHO = /^[\w-]{8,80}$/, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ADDRESS = /^[\w-]{22}$/, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MOST_WATCHERS = 1000, MOST_FROM_ONE = 40;
 
 export function makeApp(c: Config, db: Store, live: Live) {
@@ -30,37 +29,22 @@ export function makeApp(c: Config, db: Store, live: Live) {
   for (const [at, from] of [["/js/client", "dist/src/client/"], ["/js/lib", "dist/src/lib/"], ["/protocol", "protocol/"]]) app.use(at, express.static(folder(from), { index: false, setHeaders: (res, p) => { if (/\.(md|ndjson)$/.test(p)) res.setHeader("Content-Type", "text/plain; charset=utf-8"); } }));
   const limit = (perMinute: number) => rateLimit({ windowMs: 60_000, limit: perMinute, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many requests. Try again in a minute." } });
 
-  /* ---------- a game server's side: protocol/README.md ---------- */
+  /* ---------- addresses, for a game server's own site: protocol/README.md ---------- */
   const s = express.Router(), from = (res: Response) => res.locals.server as Server;
   s.use(rateLimit({ windowMs: 60_000, limit: 30, skipSuccessfulRequests: true, requestWasSuccessful: (_, res) => res.statusCode !== 401, standardHeaders: false, legacyHeaders: false, message: { error: "Too many wrong keys. Try again in a minute." } }));
   s.use(async (req, res, next) => {
-    const key = /^Bearer (fcon_[\w-]{20,80})$/.exec(req.get("authorization") ?? "")?.[1], server = key && (await db.serverOf(key));
+    const key = /^Bearer ([\w-]{20,100})$/.exec(req.get("authorization") ?? "")?.[1], server = key && (await db.serverOf(key));
     if (!server) return void res.status(401).json({ error: "This key isn't known." });
     res.locals.server = server;
     next();
   });
   s.param("id", (_, res, next, id) => (UUID.test(id) ? next() : void res.status(400).json({ error: "The run id isn't a UUID." })));
   s.param("who", (_, res, next, who) => (WHO.test(who) ? next() : void res.status(400).json({ error: "A `who` has 8 to 80 letters, digits, underscores, and hyphens." })));
-  s.get("/hello", (_, res) => void res.json({ realm: from(res).realm, project: from(res).project, limits: { batch: MAX_BATCH, players: MOST_PLAYERS, hours: 12, quiet: 300 } }));
-  s.post("/runs/:id/batches/:n", express.raw({ type: "application/x-ndjson", limit: MAX_BATCH }), async (req, res) => {
-    const n = Number(req.params.n);
-    if (!/^\d{1,7}$/.test(String(req.params.n))) return void res.status(400).json({ error: "The batch number isn't a whole number." });
-    if (!Buffer.isBuffer(req.body)) return void res.status(400).json({ error: "Send the events as application/x-ndjson." });
-    let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true }).decode(req.body); } catch { return void res.status(400).json({ error: "This isn't UTF-8." }); }
-    const { status, ...a } = await live.take(from(res), String(req.params.id).toLowerCase(), n, text);
-    if ("address" in a) return void res.json({ next: a.next, ...api.to("runs", a.address) });
-    res.status(status).json(status === 410 ? { error: "This run is over." } : a);
-  });
-  s.put("/runs/:id/public", express.json({ limit: "1kb" }), async (req, res) => {
-    if (typeof req.body?.on !== "boolean") return void res.status(400).json({ error: "Send {\"on\": true} or {\"on\": false}." });
-    (await db.setPublic(from(res).id, req.params.id.toLowerCase(), req.body.on)) ? res.status(204).end() : res.status(404).json({ error: "There's no such run." });
-  });
+  s.get("/runs/:id", async (req, res) => { const r = await db.byKey(from(res).id, req.params.id.toLowerCase()); r ? res.json(api.to("runs", r.address)) : res.status(404).json({ error: "There's no such run. It may be here in a moment." }); });
   s.put("/players/:who", async (req, res) => void res.json(api.to("players", (await db.person(from(res).id, req.params.who)).address)));
   s.put("/guilds/:who", async (req, res) => void res.json(api.to("guilds", (await db.guild(from(res).id, req.params.who)).address)));
-  s.delete("/players/:who", async (req, res) => { await live.forget(from(res), req.params.who); res.status(204).end(); });
   s.use((_, res) => void res.status(404).json({ error: "There's nothing here. See the protocol." }));
-  app.use("/stream/v1", s);
+  app.use("/server/v1", s);
 
   /* ---------- reading: pages, and the same as JSON ---------- */
   app.use(limit(400));
@@ -116,7 +100,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" }).flushHeaders();
     const tell = (event: string, x: unknown) => {
       // Someone too slow to keep up starts again instead of filling the memory.
-      if (res.writableLength > 4 * MAX_BATCH) return void res.destroy();
+      if (res.writableLength > 4 * MOST_BATCH) return void res.destroy();
       res.write(`event: ${event}\ndata: ${JSON.stringify(x)}\n\n`);
       if (event === "over") res.end();
     };
@@ -136,7 +120,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     // The path isn't logged: it can hold an address.
     if (status === 500) console.error(req.method, e);
     const text = status === 413 ? "That's too large." : status === 500 ? "Something broke on our side." : "That request isn't valid.";
-    /^\/(api|stream)\//.test(req.originalUrl) ? res.status(status).json({ error: text }) : res.status(status).type("text").send(text + "\n");
+    /^\/(api|server)\//.test(req.originalUrl) ? res.status(status).json({ error: text }) : res.status(status).type("text").send(text + "\n");
   });
   return app;
 }

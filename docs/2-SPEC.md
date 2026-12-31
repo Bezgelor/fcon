@@ -1,10 +1,10 @@
 # FCON: the short spec
 
-**Draft, December 30, 2026. The design is settled. Built so far: the whole site ([fcon](../../fcon/README.md)) with the receiver,
-live pages, players, guilds, and the API, fed by a pretend server with made-up runs. No game server sends anything yet.**
+**Draft, December 30, 2026. The design is settled. Built so far: the whole site ([README](../README.md)), which reads
+a game server's feed, with live pages, players, guilds, and the API. A pretend server with made-up runs feeds it. No real one does yet.**
 
-FCON shows players what happened in their dungeon and expedition runs. The game server streams each run to the FCON site
-while it's being played. Players install nothing.
+FCON shows players what happened in their dungeon and expedition runs. The game server puts each run in a feed
+while it's being played, and FCON reads it. Players install nothing.
 
 - **Look:** [the hand-drawn field map](mocks/f-fcon-field.html). A dungeon without a drawing shows the pencil health graph alone.
 - **Words:** the ones players already use: players, runs, attempts, deaths. The army is in the look.
@@ -13,7 +13,7 @@ while it's being played. Players install nothing.
 
 **No DRED plugin and no addon** (Jason, December 30). The server knows more than one player's game client does, so neither is needed.
 
-1. **Bezgelor sends its runs** to FCON as they happen, with all the fight detail.
+1. **Bezgelor offers its runs** in a feed as they happen, with all the fight detail. FCON reads it, and so can other clients.
 2. **The site** keeps them in its own database and shows them.
    - One page per run, live or afterward: map or health graph, attempts, damage done and taken, healing, deaths, and what killed whom.
    - Compare two runs of the same dungeon, with the same group size, on the same server and version.
@@ -23,7 +23,7 @@ while it's being played. Players install nothing.
 3. **The front page** plays a public run live, or an older run with the names replaced.
 4. **Drawn maps for two places:** Stormtalon's Lair and one solo expedition.
 
-Another server project can join by writing a sender for [the protocol](../../fcon/protocol/README.md). A server without one isn't covered in this version.
+Another server project can join by offering the same kind of feed ([the protocol](../protocol/README.md)). A server without one isn't covered in this version.
 
 ## No accounts, and an API for every page
 
@@ -51,17 +51,24 @@ Comparing two runs has an API counterpart too. A page for each dungeon could fol
 - **An address isn't made from an id,** so it can be replaced later without losing any runs.
 - **Somebody who leaves a guild still knows its address.** That's the first good reason for replacing one.
 - **A run that's made public keeps its address.** Made private again, it leaves the front page, but people who have the address can still open it.
-- **Changes are made in Bezgelor.** Making a run public and opting out need to know who's asking. Bezgelor knows, and tells FCON
-  with its server key. FCON itself has no buttons that change anything.
+- **Changes are made in Bezgelor.** Making a run public and opting out need to know who's asking. Bezgelor knows, and says it
+  in its feed. FCON itself has no buttons that change anything.
 - Other websites may read the API from a browser. There's a limit on requests per minute.
 
 **Later:** asking for a new address, which turns the old one off, and a user name and password on a page (HTTP basic auth).
 
 ## Live from Bezgelor
 
-Jason's direction, December 30: a listener inside Bezgelor sends events to FCON as they happen, FCON keeps them in its own
-database, and pages read only from there. All the fight detail comes along. No rush: design first.
-**Nothing here is built in Bezgelor.** What follows comes from reading its code, not from a running server.
+Jason's direction, December 30: a listener inside Bezgelor takes the events as they happen, FCON keeps them in its own
+database, and pages read only from there. All the fight detail comes along.
+
+**Clients come and read** (Jason, December 30: "Can the streaming pull vs. push so multiple clients can receive the data?").
+Bezgelor offers one feed and sends nothing by itself. FCON is one client among several.
+
+- The game server doesn't need to know who reads, or how far they are. A slow client can't hold it up.
+- Every client has to honor opt-outs itself. They're lines in the feed, in the right order.
+- The first version has one key and a few fixed limits. Keys for each client, more limits, and rules for clients are
+  [the first ticket](https://github.com/Bezgelor/fcon/issues/1), as Jason asked. Nobody but FCON gets a key before that.
 
 **What the server knows already**
 - Every hit, heal, death, boss pull, wipe, and defeat is signaled inside the server as it happens, with the player and the
@@ -72,30 +79,29 @@ database, and pages read only from there. All the fight detail comes along. No r
 **What Bezgelor would need**
 - One new signal with the full detail, sent where hits and heals are worked out. Listening to the combat log lines isn't
   enough, because many hits reach the game client inside the spell message instead.
-- A listener that passes on dungeon and expedition runs only, in small batches, about once a second.
-- **The game never waits for FCON.** The listener keeps a limited backlog, numbers its batches, and sends again after a
-  break. If the backlog fills up, it drops events, and the page says that something is missing. It never slows a fight down.
+- A listener that takes note of dungeons, expeditions, and world bosses only, in small batches, about once a second.
+- **The game never waits.** The listener keeps a limited backlog. If that fills up, it drops events, and the page says that
+  something is missing. It never slows a fight down.
 - **Cost rules, because hits are calculated in the busiest code in the server:**
   - The signal costs almost nothing when nobody listens.
   - The listener runs outside the zone's process and has a fixed limit. It drops events before it ever holds up a fight.
   - The performance work reads the design before anything is built, and a crowd test measures the cost before it ships.
-- **A letterbox between the game and FCON** (a proposal from the Bezgelor side):
-  - The zone drops one bundle per tick into a small box in memory and moves on. It never waits, and it never knows how FCON is doing.
-  - A separate writer empties that box into PostgreSQL, in a database of its own, apart from the characters. One row is one packed
-    bundle, never one hit. It has its own few connections and steps back when the database is slow, because saving characters comes first.
-  - FCON takes the batches at its own pace. Only what it has confirmed is deleted, in whole time slices. If FCON is down, the letters wait and arrive in order.
-  - Events are lost only when the box or the database's limit is full, and always marked with a `gap`.
-  - An opt-out also covers letters that are still waiting. "Live" then means live as long as FCON keeps up.
-  - How big both limits should be has to be measured in the crowd test. The protocol doesn't change: it already numbers and confirms batches.
+- **A letterbox between the game and its readers** (a proposal from the Bezgelor side):
+  - The zone drops one bundle per tick into a small box in memory and moves on. It never waits, and it never knows who reads.
+  - A separate writer empties that box into PostgreSQL, in a database of its own, apart from the characters. One row is one second of a
+    run, never one hit. It has its own few connections.
+  - Clients read that database and nothing else. It keeps the last days.
+  - Events are lost only when the box is full, and always marked with a `gap`.
+  - An opt-out also covers what's still in the letterbox.
 
 **One protocol for every server project** (Jason, December 30)
-- [The protocol](../../fcon/protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its sender in Elixir, and another project may use Rust or C#.
+- [The protocol](../protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its feed in Elixir, and another project may use Rust or C#.
 - It's JSON over HTTPS, with a definition that programs can check against and a full example. JSON is about 40% larger than a
   compact format of our own once zipped (0.64 against 0.46 MB for a made-up half-hour run), and every language already reads it.
-- A sender says what it can record, so a project can start with boss fights and deaths and add detail later.
+- A server says what it can record, so a project can start with boss fights and deaths and add detail later.
 
 **What FCON would need**
-- An address that takes batches from known servers, each with its own key, and skips a batch it already has.
+- A reader for each server's feed, with that server's key. It remembers where it stopped, and skips a batch it already has.
 - A run that's still going on: a page that grows, and an end after a set time if the server goes quiet.
 - A live connection to the browser. The page draws from the same data, so the map and graph fill in as the fight goes on.
 
@@ -143,7 +149,7 @@ database, and pages read only from there. All the fight detail comes along. No r
 
 ## Trust and fairness
 
-- A run says which server recorded it. Only servers with a key can send runs.
+- A run says which server recorded it. FCON reads only from servers that were added by hand.
 - **No rankings in the first version.** Each server project vouches for its own runs only.
 - Runs on different servers or versions are never compared.
 
@@ -157,8 +163,8 @@ database, and pages read only from there. All the fight detail comes along. No r
 - **The setup:** Node LTS, Express 5, TypeScript, and PostgreSQL. Pages are made on the server, so a shared
   link opens fast and works on a phone. No page framework, because the drawing code already exists in the sample pages.
 - **Sign-in:** none in the first version.
-- **Streams are treated with care:** each server has its own key, with limits on size and speed, and every name and number is
-  checked again on the site.
+- **Feeds are treated with care:** each server has its own key, answers have a size limit, and every name and number is
+  checked again on the site. FCON can only reach the servers that were added.
 - **Deploying:** one command puts out a new version and one takes it back. Database changes run first and never remove
   anything the previous version still needs.
 - **Where:** on the same server as DRED, behind its Caddy (Jason, December 30). FCON gets its own account, database, and limits there, and can't open DRED's files.
@@ -167,21 +173,21 @@ database, and pages read only from there. All the fight detail comes along. No r
 
 | Part | Where | Size | Note |
 |---|---|---|---|
-| Receiver and live pages | FCON | Built | Takes the stream, keeps the run, and draws it as it grows |
+| Reader and live pages | FCON | Built | Reads the feed, keeps the run, and draws it as it grows |
 | Front page replay | FCON | Built | Names are replaced on the server |
-| Signal and sender | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
+| Notes and feed | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
 | Player and guild pages, and the API | FCON | Built | The same data as the pages |
-| Addresses, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is sent |
+| Addresses, opt-out, and making runs public | Bezgelor portal | Small | The opt-out and the privacy page come before the first run is recorded |
 | Maps | FCON | Small each | One drawing for each dungeon, plus its bosses |
 
 To run it: one small web service, one database, and backups.
 
 ## Order of work
 
-1. The receiver, the live page, and the replay, fed by a pretend server. **Done.** Bezgelor isn't touched.
-2. The signal and the sender in Bezgelor, once the performance work has read the design.
+1. The reader, the live page, and the replay, fed by a pretend server. **Done.** Bezgelor isn't touched.
+2. The notes and the feed in Bezgelor, once the performance work has read the design.
 3. A test on a private world, with scripted players: is everything there, how much data is it, and what does it cost the server?
-   A crowd test follows. **If the cost is too high, we send less detail or stop here.**
+   A crowd test follows. **If the cost is too high, we record less detail or stop here.**
 4. The opt-out setting, the privacy page, and word to the players.
 5. A small group of testers, then everyone.
 
@@ -202,5 +208,5 @@ To run it: one small web service, one database, and backups.
 | Players don't want to be shown | Runs are private at first, everyone can opt out, and that covers older runs too |
 | Somebody passes on a player's address | The page can be read, never changed. A new address comes later, so until then we replace one by hand when asked |
 | A public live run shows where players are | The leader decides, and anyone in the group can undo it |
-| No other server project writes a sender | FCON works with Bezgelor alone. The addon stays possible |
+| No other server project offers a feed | FCON works with Bezgelor alone. The addon stays possible |
 | Drawing falls behind | The health graph covers every dungeon |

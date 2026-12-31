@@ -1,4 +1,4 @@
-# A pretend game server: one made-up run after another, at normal speed. For as long as no real server sends anything.
+# A pretend game server: one made-up run after another, at normal speed, in a feed on port 4681. For as long as there's no real server.
 [Unit]
 Description=FCON's made-up runs
 Wants=fcon.service

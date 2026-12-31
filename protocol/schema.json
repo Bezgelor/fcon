@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "One line of an FCON stream, version 1",
-  "description": "Unknown fields and unknown kinds are allowed on purpose, so senders can be newer than the receiver.",
+  "title": "One event in an FCON feed, version 1",
+  "description": "Unknown fields and unknown kinds are allowed on purpose, so a server can be newer than its clients.",
   "type": "object",
   "required": [
     "t",

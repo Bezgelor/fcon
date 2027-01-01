@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer as serve, type Server } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import pg from "pg";
 import type { Event } from "../src/lib/build.ts";
 import { makeApp } from "../src/server/app.ts";
@@ -23,7 +23,7 @@ const name = `fcon_test_${process.pid}`;
 let db: Store, live: Live, server: Server, base = "", port = 0, url = "";
 interface Game { feed: Feed; key: string; realm: string; http: Server }
 let alpha: Game, beta: Game;
-const start = async () => { db = new Store(url); live = new Live(db); server = makeApp(readConfig({ FCON_PORT: String(port), FCON_BASE_URL: base, FCON_DATABASE: url }), db, live).listen(port, "127.0.0.1"); await new Promise((r) => server.once("listening", r)); };
+const start = async () => { db = new Store(url); live = new Live(db); server = makeApp(readConfig({ FCON_PORT: String(port), FCON_BASE_URL: base, FCON_DATABASE: url, FCON_PROXIES: "1" }), db, live).listen(port, "127.0.0.1"); await new Promise((r) => server.once("listening", r)); };
 const stop = async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); await db.close(); };
 before(async () => {
   if (!admin) return;
@@ -47,7 +47,10 @@ const read = async (g = alpha) => { while (await readOnce(db, live, await source
 after(async () => { if (!admin) return; for (const g of [alpha, beta]) { g.http.closeAllConnections(); g.http.close(); } await stop(); const a = new pg.Client(admin); await a.connect(); await a.query(`DROP DATABASE ${name}`); await a.end(); });
 
 /** A restart closes the connections that were kept open, so one more try is fair. */
-const reach = (u: string | URL, o?: RequestInit) => fetch(u, o).catch(() => fetch(u, o));
+/** Each test is a visitor of its own, so that all of them together don't run into the limit for one. */
+let visitor = 0;
+beforeEach(() => { visitor++; });
+const reach = (u: string | URL, o: RequestInit = {}) => { const x = { ...o, headers: { ...o.headers, "x-forwarded-for": `10.0.0.${visitor}` } }; return fetch(u, x).catch(() => fetch(u, x)); };
 const get = (p: string) => reach(new URL(p, base)), text = async (p: string) => { const r = await get(p); assert.equal(r.status, 200, p); return r.text(); }, json = async (p: string): Promise<any> => JSON.parse(await text(p));
 /** A run as FCON has it inside, the way its own pages use it. */
 const inner = async (address: string) => (await live.full((await db.at(address))!)).run;
@@ -408,6 +411,13 @@ test("classes beside each other, and who came to a guild's runs", { skip }, asyn
   const g = await json("/api/v1/guilds/sample-paper-tigers"), came = g.attendance.filter((x: any) => x.name === g.roster[0].name).length; assert.equal(came, g.roster[0].runs); assert.match(await text("/guild/sample-paper-tigers"), /The last \d+ runs/);
 });
 
+test("failed attempts can end at a death, on the page and in the data", { skip }, async () => {
+  const id = await ranked(1, { as: "-gaveup" }), at = (q: string) => json(`/api/v1/runs/${id}/totals?${q}`), all = await at("sum=failed"), cut = await at("sum=failed&deaths=2"), dead = (x: any) => x.players.reduce((n: number, p: any) => n + p.deaths, 0);
+  assert.equal(cut.up_to_death, 2); assert.equal(cut.attempts, all.attempts); assert.ok(cut.length_seconds < all.length_seconds); assert.ok(dead(cut) >= 2 * cut.attempts && dead(cut) < dead(all)); assert.ok(all.players.every((p: any) => p.active_percent > 0 && p.active_percent <= 100));
+  const page = await text(`/run/${id}?sum=failed&deaths=2`); assert.match(page, /up to the second death/); assert.match(page, /sum=failed&#38;deaths=3|sum=failed&amp;deaths=3/); assert.match(page, /data-copy="[^"]*deaths=2/);
+  for (const q of ["sum=won&deaths=2", "sum=failed&deaths=x", "sum=failed&deaths=99"]) assert.equal((await at(q)).up_to_death, undefined, q);
+});
+
 test("two players or two attempts stand side by side", { skip }, async () => {
   const id = await ranked(1, { as: "-beside" }), run = await json(`/api/v1/runs/${id}`), at = (q: string) => json(`/api/v1/runs/${id}/beside?${q}`), of = (x: any, what: string) => x.numbers.find((n: any) => n.what === what);
   const x = await at("attempt=1&player=1&with_player=3"), rows = run.attempt_players.filter((p: any) => p.attempt === 1); assert.equal(of(x, "Damage").first, rows[0].damage); assert.equal(of(x, "Damage").second, rows[2].damage); assert.equal(of(x, "Damage").better, undefined, "two players don't have the same job");
@@ -427,7 +437,7 @@ test("every page's numbers can be taken along, and every field is explained", { 
   const id = await ranked(1, { as: "-take" }), two = await ranked(0, { as: "-take" }), [person, guild] = [(await db.person((await source(beta)).id, "sample-dex-calloway-take")).address, "sample-paper-tigers"], b = board().replace("/api/v1", "");
   // No page with numbers is forgotten: each has its data, all of its tables, and a text to copy.
   const where = new Set<string>();
-  for (const p of ["/", `/run/${id}`, `/run/${id}?attempt=1`, `/run/${id}?sum=won&boss=1`, `/run/${id}/events`, `/run/${id}/events?attempt=1&from=1&to=9`, `/run/${id}/beside`, `/run/${id}/beside?attempt=1&player=1`, `/run/${id}/compare?with=${two}`, `/player/${person}`, `/guild/${guild}`, "/rankings", b, "/release-notes"]) {
+  for (const p of ["/", `/run/${id}`, `/run/${id}?attempt=1`, `/run/${id}?sum=won&boss=1`, `/run/${id}?sum=failed&deaths=2`, `/run/${id}/events`, `/run/${id}/events?attempt=1&from=1&to=9`, `/run/${id}/beside`, `/run/${id}/beside?attempt=1&player=1`, `/run/${id}/compare?with=${two}`, `/player/${person}`, `/guild/${guild}`, "/rankings", b, "/release-notes"]) {
     const page = await text(p), main = page.slice(page.indexOf("<main"), page.indexOf("</main>")), un = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)), json1 = un(/href="([^"]+)" download="fcon-[a-z0-9-]+\.json"/.exec(main)?.[1] ?? ""), a = guideFor(json1); assert.ok(a, `${p} has no data`); where.add(a.path);
     const x = await json(json1); assert.equal(x.guide, `${base}/api/v1`); assert.ok(x.summary.length > 10, p); assert.doesNotMatch(JSON.stringify(x), /undefined|NaN|\[object/);
     for (const [k, v] of Object.entries(x)) if (!Array.isArray(v)) assert.ok(k === "guide" || k === "summary" || k in FIELDS, `${p}: ${k} isn't explained`);

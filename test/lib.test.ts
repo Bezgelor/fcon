@@ -6,7 +6,7 @@ import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
 import { ago, grow, more, runAt } from "../src/lib/play.ts";
 import { attendance, roster, stats } from "../src/lib/stats.ts";
-import { single, together } from "../src/lib/sums.ts";
+import { fell, single, together, upTo } from "../src/lib/sums.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
 import { csv, text } from "../src/server/api.ts";
@@ -263,4 +263,20 @@ test("a table for a spreadsheet", () => {
 test("who came to a guild's runs: the newest ones, oldest first, and nobody who was anonymous", () => {
   const at = (day: number, ...names: (string | undefined)[]) => ({ startedAt: day, players: names.map((name) => ({ cls: "Medic", name, guild: "G" })) }) as Run, l = [at(3, "Ann", "Bo"), at(2, "Ann", undefined), at(1, "Cy")];
   const x = attendance(l, "G", 2); assert.deepEqual(x.runs, [1, 0]); assert.deepEqual(x.members, [{ name: "Ann", cls: "Medic", there: [true, true] }, { name: "Bo", cls: "Medic", there: [false, true] }]); assert.deepEqual(attendance(l, "Other").members, []);
+});
+
+test("active time: three seconds from one thing to the next at most, and no ticks", () => {
+  const hit = (t: number, more = {}): Event => ({ t, e: "hit", from: "p1", to: "u1", n: 10, ability: 7, ...more });
+  const r = build([...START, { t: 0, e: "pull", fight: 1, units: ["u1"], name: "Aethros" }, hit(1000), hit(2000), hit(5000, { periodic: true }), hit(10_000), hit(10_000), { t: 11_000, e: "miss", from: "p1", to: "u1", ability: 7 }, { t: 12_000, e: "over", fight: 1, result: "wiped", left: 50 }]).run();
+  // One second, three of the next eight, one, and one until the end.
+  assert.deepEqual(r.attempts[0].active, [6, 0]);
+});
+
+test("a failed attempt can end at its second death, and a won one counts to its end", () => {
+  const b = build(stream(MADE[1], NOW)), r = b.run(), curves = (i: number) => b.curves(i), all = together(r, "all")!, cut = upTo(r, "all", undefined, 2, curves)!;
+  assert.ok(fell(r, "all", undefined, 2)); assert.equal(cut.attempts, all.attempts); assert.ok(cut.length < all.length && sum(cut.damage) < sum(all.damage) && sum(cut.deaths) < sum(all.deaths));
+  // The same from the events themselves.
+  const want = r.attempts.map((a, i) => { const d = r.deaths.filter((x) => x.attempt === i), step = b.curves(i)!.step; return a.won || a.reset || d.length < 2 ? Infinity : a.start + (Math.floor((d[1].t - a.start) / step) + 1) * step; }), players = new Set(r.players.map((_, i) => `p${i + 1}`));
+  const damage = stream(MADE[1], NOW).filter((e) => { const i = r.attempts.findIndex((a) => e.t / 1000 >= a.start && e.t / 1000 <= a.start + a.length); return e.e === "hit" && players.has(e.from) && !players.has(e.to) && i >= 0 && e.t / 1000 < want[i]; }); assert.equal(sum(cut.damage), sum(damage.map((e) => e.n)));
+  assert.equal(upTo(r, "won", undefined, 1, curves)!.length, together(r, "won")!.length); assert.equal(upTo(r, "all", undefined, 1, () => undefined), undefined, "without graphs nothing is guessed");
 });

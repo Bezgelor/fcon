@@ -48,7 +48,7 @@ export function besideRows(r: Run, pair: [Side, Side]): Row[] {
   const of = (s: Side) => {
     const x: Sum = single(r, s.attempt), d = x.detail, mine = (u: { player: number }) => s.player === undefined || u.player === s.player, n = (l: number[]) => (s.player === undefined ? sum(l) : l[s.player]), uses = (heal: boolean) => (d?.did ?? []).filter((u) => mine(u) && u.heal === heal), sec = Math.max(1, x.length);
     const crit = (heal: boolean) => { const l = uses(heal), all = sum(l.map((u) => u.n)); return all ? (100 * sum(l.map((u) => u.crits))) / all : 0; }, biggest = (heal: boolean) => Math.max(0, ...uses(heal).map((u) => u.most));
-    return { length: x.length, left: r.attempts[s.attempt].left, damage: n(x.damage), dps: n(x.damage) / sec, boss: sum((d?.to ?? []).filter((t) => mine(t) && t.boss && !t.heal).map((t) => t.total)), healing: n(x.healing), hps: n(x.healing) / sec, over: sum(uses(true).map((u) => u.over)), taken: n(x.taken), deaths: n(x.deaths), stops: sum((d?.stops ?? []).filter(mine).map((y) => y.n)), crit: crit(false), healCrit: crit(true), hit: biggest(false), heal: biggest(true), detail: !!d };
+    return { length: x.length, left: r.attempts[s.attempt].left, damage: n(x.damage), dps: n(x.damage) / sec, boss: sum((d?.to ?? []).filter((t) => mine(t) && t.boss && !t.heal).map((t) => t.total)), healing: n(x.healing), hps: n(x.healing) / sec, over: sum(uses(true).map((u) => u.over)), taken: n(x.taken), deaths: n(x.deaths), stops: sum((d?.stops ?? []).filter(mine).map((y) => y.n)), crit: crit(false), healCrit: crit(true), hit: biggest(false), heal: biggest(true), active: x.active && (100 * n(x.active)) / sec / (s.player === undefined ? r.players.length : 1), detail: !!d };
   };
   const x = of(a), y = of(b), better = (n: 1 | -1) => (same ? n : 0), apart = a.attempt !== b.attempt, detail = x.detail && y.detail;
   return [
@@ -57,6 +57,7 @@ export function besideRows(r: Run, pair: [Side, Side]): Row[] {
     ...(hits ? [row("Damage", x.damage, y.damage, "count", 0), row("Damage per second", x.dps, y.dps, "per second", better(1)), ...(adds ? [row("Damage on the boss", x.boss, y.boss, "count", 0)] : []), ...(detail ? [row("Critical hits", x.crit, y.crit, "percent", 0), row("Biggest hit", x.hit, y.hit, "count", 0)] : [])] : []),
     ...(heals && (x.healing || y.healing) ? [row("Healing", x.healing, y.healing, "count", 0), row("Healing per second", x.hps, y.hps, "per second", 0), ...(detail ? [row("Healing that was too much", x.over, y.over, "count", 0), row("Critical heals", x.healCrit, y.healCrit, "percent", 0), row("Biggest heal", x.heal, y.heal, "count", 0)] : [])] : []),
     ...(hits ? [row("Damage taken", x.taken, y.taken, "count", 0)] : []),
+    ...(x.active !== undefined && y.active !== undefined ? [row("Active", x.active, y.active, "percent", better(1))] : []),
     row("Deaths", x.deaths, y.deaths, "count", better(-1)),
     ...(stops && detail ? [row("Interrupts", x.stops, y.stops, "count", 0)] : []),
   ];

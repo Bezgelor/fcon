@@ -43,7 +43,7 @@ export class Api {
   /** What isn't recorded is left out, because it isn't zero. */
   private did(r: Run, x: Sum, i: number): Row {
     const hits = r.sends.includes("hit"), heals = r.sends.includes("heal");
-    return { ...(hits ? { damage: x.damage[i], damage_per_second: per(x.damage[i], x.length) } : {}), ...(heals ? { healing: x.healing[i], healing_per_second: per(x.healing[i], x.length) } : {}), ...(hits ? { damage_taken: x.taken[i] } : {}), deaths: x.deaths[i] };
+    return { ...(hits ? { damage: x.damage[i], damage_per_second: per(x.damage[i], x.length) } : {}), ...(heals ? { healing: x.healing[i], healing_per_second: per(x.healing[i], x.length) } : {}), ...(hits ? { damage_taken: x.taken[i] } : {}), ...(x.active ? { active_seconds: round(x.active[i], 10), active_percent: round((100 * Math.min(x.active[i], x.length)) / Math.max(1, x.length), 10) } : {}), deaths: x.deaths[i] };
   }
   private detail(r: Run, x: Sum, of: Row = {}): Partial<Record<List, Row[]>> {
     const who = this.who(r), d = x.detail;
@@ -61,7 +61,7 @@ export class Api {
   private bossHealth = (r: Run, only?: number): Row[] => r.attempts.flatMap((a, i) => (only !== undefined && i !== only ? [] : a.boss_health.map((h) => ({ attempt: i + 1, boss: a.boss, at_seconds: round(h.t), boss_health_percent: h.h }))));
   private inside(r: Run, address?: string): Partial<Record<List, Row[]>> {
     const who = this.who(r), sums = r.attempts.map((_, i) => single(r, i)), all = { attempts: sums.length, length: sum(sums.map((x) => x.length)), damage: [], healing: [], taken: [], deaths: [] } as Sum, api = address && this.to("runs", address).api, each = (f: (x: Sum) => number[]) => r.players.map((_, p) => sum(sums.map((x) => f(x)[p])));
-    Object.assign(all, { damage: each((x) => x.damage), healing: each((x) => x.healing), taken: each((x) => x.taken), deaths: r.players.map((_, p) => r.deaths.filter((d) => d.player === p).length) });
+    Object.assign(all, { damage: each((x) => x.damage), healing: each((x) => x.healing), taken: each((x) => x.taken), deaths: r.players.map((_, p) => r.deaths.filter((d) => d.player === p).length), ...(sums.length && sums.every((x) => x.active) ? { active: each((x) => x.active!) } : {}) });
     const details = sums.map((x, i) => this.detail(r, x, { attempt: i + 1, boss: r.attempts[i].boss })), join = (k: List) => details.flatMap((d) => d[k] ?? []);
     return {
       players: this.players(r, all),
@@ -78,9 +78,9 @@ export class Api {
     const { players, attempts, attempt_players, deaths, health, boss_health } = this.inside(n.run);
     return { summary: `${n.kind === "live" ? "Happening now" : n.kind === "replay" ? `A run from ${n.when}, played again` : "A made-up run"}: ${this.line(n.run)}`, facts: { kind: n.kind, ...(n.address ? this.to("runs", n.address) : {}), when: n.when || undefined, at_seconds: round(n.at), place: n.run.place, difficulty: n.run.difficulty, length_seconds: round(n.run.length) }, lists: { players, attempts, attempt_players, deaths, health, boss_health } };
   }
-  totals(s: Full, { which, boss }: Of): Answer {
-    const r = s.run, x = together(r, which, boss);
-    return { summary: `${x?.attempts ?? 0} ${which === "all" ? "" : WHICH[which].toLowerCase() + " "}${plural(x?.attempts ?? 0, "attempt")}${boss ? ` at ${boss}` : ""} added up, ${clock(x?.length ?? 0)} of fighting.`, facts: { ...this.facts(s), which, boss, attempts: x?.attempts ?? 0, length_seconds: round(x?.length ?? 0) }, lists: { players: x ? this.players(r, x) : [], ...this.detail(r, x ?? ({} as Sum)) } };
+  totals(s: Full, { which, boss, deaths, cut }: Of): Answer {
+    const r = s.run, x = cut ?? together(r, which, boss);
+    return { summary: `${x?.attempts ?? 0} ${which === "all" ? "" : WHICH[which].toLowerCase() + " "}${plural(x?.attempts ?? 0, "attempt")}${boss ? ` at ${boss}` : ""} added up, ${clock(x?.length ?? 0)} of fighting${deaths ? `. Each failed attempt ends at death ${deaths}, without single abilities` : ""}.`, facts: { ...this.facts(s), which, boss, up_to_death: deaths, attempts: x?.attempts ?? 0, length_seconds: round(x?.length ?? 0) }, lists: { players: x ? this.players(r, x) : [], ...this.detail(r, x ?? ({} as Sum)) } };
   }
   graph(s: Full, n: number, x: Curves): Answer {
     const r = s.run, a = r.attempts[n], who = this.who(r), when = (i: number) => round(i * x.step);

@@ -1,7 +1,7 @@
 import type { Run } from "./types.ts";
 
 /** Goes up when the rules below change, or when runs keep something new. Then every run is looked at again. */
-export const RULES = 3;
+export const RULES = 4;
 export type Kind = "run" | "deaths" | "kill" | "damage" | "healing";
 /** One result that can be ranked. Times are in seconds, damage and healing for each second of the fight. */
 export interface Mark { kind: Kind; attempt: number; slot: number; boss: string; cls?: string; value: number; tie: number }

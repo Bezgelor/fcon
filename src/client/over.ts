@@ -24,6 +24,7 @@ class View {
   private ends: HTMLInputElement[] = [];
   private says: HTMLElement | undefined;
   private whole: HTMLElement | undefined;
+  private firsts: HTMLElement[] = [];
   private more: HTMLAnchorElement | undefined;
   private readonly host: HTMLElement;
   private readonly run: () => Run;
@@ -71,6 +72,9 @@ class View {
     const press = (text: string, k: string, go: () => void, on?: boolean) => { const b = el("button", "", text); b.type = "button"; b.dataset.k = k; if (on !== undefined) b.setAttribute("aria-pressed", String(on)); b.onclick = () => { go(); this.show(); this.keep(); }; return b; };
     top.append(...(Object.keys(OVER) as Over[]).filter((k) => run.sends.includes(k === "healing" ? "heal" : "hit")).map((k) => press(OVER[k], k, () => { kept.kind = k; }, k === kind)));
     this.says = el("p", "ov-says"); this.whole = press("Whole fight", "whole", () => { this.part = undefined; });
+    // After a few deaths most groups give up, so the time before says more.
+    const nth = ["first", "second", "third"], told = d.players.length > 1 && !run.crowd ? d.deaths.slice(0, 3).map((x, i) => ({ n: Math.floor((x.t - d.start) / d.step) + 1, name: nth[i] })).filter((x, i, l) => x.n < size && x.n !== l[i - 1]?.n) : [];
+    this.firsts = told.map((x, i) => press(`${i ? "" : "Up to the "}${x.name}${i === told.length - 1 ? " death" : ""}`, "d" + i, () => this.choose(0, x.n)));
     if (who !== undefined && d.players.length > 1) { top.append(press(`Back to ${run.crowd ? "everyone" : "the group"}`, "back", () => { kept.who = undefined; })); }
     this.rows = rows.map((r, i) => {
       const e = el("div", "ov-row"), name = r.who === undefined ? el("span", "ov-name") : press("", "p" + r.who, () => { kept.who = r.who; }), plot = el("div", "ov-plot"), total = el("span", "ov-n tn");
@@ -103,7 +107,7 @@ class View {
     const d = this.data, box = this.box;
     if (!d || !box) return;
     const size = Math.ceil(d.length / d.step), [a, b] = this.seen(), ground = box.querySelector<HTMLElement>(".ov-axis .ov-plot")!, x = (t: number) => (Math.min(t, d.length) / d.length) * ground.offsetWidth, left = ground.offsetLeft, cut = !!this.part, secs = Math.max(0.1, b - a);
-    this.says!.replaceChildren(el("b", "", cut ? `${clock(a)} to ${clock(b)}` : "The whole fight"), ` ${cut ? `${whole(secs)} ${plural(Math.round(secs), "second")}` : clock(d.length)} `, ...(cut ? [this.whole!] : []));
+    this.says!.replaceChildren(el("b", "", cut ? `${clock(a)} to ${clock(b)}` : "The whole fight"), ` ${cut ? `${whole(secs)} ${plural(Math.round(secs), "second")}` : clock(d.length)} `, ...(cut ? [this.whole!] : this.firsts));
     for (const { row, total } of this.rows) {
       if (row.n) { const n = between(row.n, d.step, a, b); total.replaceChildren(short(n), el("small", "", `${short(n / secs)} per sec.`)); }
       else { const h = (t: number) => (t >= d.length ? d.left : null) ?? d.boss_health.findLast((p) => p.t - d.start <= t + 0.01)?.h ?? d.boss_health[0].h; total.replaceChildren(`${h(b)}%`, el("small", "", cut ? `from ${h(a)}%` : "at the end")); }

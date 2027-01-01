@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.12.0 (January 1, 2027)
+
+Before the group gave up
+
+- After a few deaths, most groups give up, and what they do then says little. Added-up attempts can now end at the first, second, or third death, and the graphs jump to the same moments with one click.
+- The exact numbers show how much of each fight a player was active. Runs from the last 90 days get this as well.
+
 ## 0.11.0 (January 1, 2027)
 
 How your class does, and who came along

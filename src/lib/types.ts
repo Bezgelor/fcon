@@ -58,6 +58,8 @@ export interface Attempt {
   damage: number[];
   healing: number[];
   taken: number[];
+  /** Seconds in which each player did something (src/lib/build.ts). Missing in runs whose recording was gone before we counted it. */
+  active?: number[];
   loot?: Drop[];
   detail?: Detail;
 }

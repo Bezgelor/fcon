@@ -4,7 +4,7 @@ import express, { type NextFunction, type RequestHandler, type Request, type Res
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { sides } from "../lib/beside.ts";
-import { WHICH, type Which } from "../lib/sums.ts";
+import { upTo, WHICH, type Which } from "../lib/sums.ts";
 import type { Run } from "../lib/types.ts";
 import { bossesOf } from "../lib/words.ts";
 import { Api, csv, csvLine, json as asJson, text as asText, type Answer } from "./api.ts";
@@ -74,6 +74,13 @@ export function makeApp(c: Config, db: Store, live: Live) {
     const boss = typeof q.boss === "string" && /^\d{1,3}$/.test(q.boss) ? bossesOf(r)[Number(q.boss) - 1] : undefined;
     return q.boss !== undefined && boss === undefined ? undefined : { which: q.sum as Which, boss };
   };
+  /** With `deaths`, every failed attempt ends at that death. */
+  const totals = async (s: pages.Full, req: Pick<Request, "query">): Promise<pages.Of | undefined> => {
+    const of = sumOf(s.run, req), n = typeof req.query.deaths === "string" && /^[1-9]$/.test(req.query.deaths) ? Number(req.query.deaths) : 0;
+    if (!of || !n || of.which === "won" || s.run.crowd) return of;
+    const curves = await Promise.all(s.run.attempts.map((a, i) => (a.won || a.going || a.reset || (of.boss !== undefined && a.boss !== of.boss) ? undefined : live.graph(s, i)))), cut = upTo(s.run, of.which, of.boss, n, (i) => curves[i]);
+    return cut ? { ...of, deaths: n, cut } : of;
+  };
   app.get("/", async (_, res) => { const now = await live.now(), runs = await full(await db.publicRuns()); res.send(pages.home(view(res), now, runs, now.kind === "sample")); });
   data("runs", async () => api.runs(await full(await db.publicRuns())));
   app.get("/page/now", async (_, res) => {
@@ -88,9 +95,9 @@ export function makeApp(c: Config, db: Store, live: Live) {
   app.get("/how", (_, res) => void res.send(pages.howPage(view(res), KEEP_DAYS)));
 
   both("/release-notes", "release-notes", async () => notes, (res, x) => pages.notesPage(view(res), x), (x) => api.notes(x, version));
-  both("/run/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined, sumOf(x.run, req)), (x) => api.run(x));
+  both("/run/:a", "runs/:a", async (req) => { const s = await run(String(req.params.a)); return s && { ...s, of: await totals(s, req) }; }, (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined, x.of), (x) => api.run(x));
   // The numbers behind the run page's "Added up".
-  data("runs/:a/totals", async (req) => { const s = await run(String(req.params.a)), of = s && sumOf(s.run, { query: { sum: "all", ...req.query } }); return s && of && api.totals(s, of); });
+  data("runs/:a/totals", async (req) => { const s = await run(String(req.params.a)), of = s && await totals(s, { query: { sum: "all", ...req.query } }); return s && of && api.totals(s, of); });
   both("/run/:a/compare", "runs/:a/compare", async (req) => {
     const a = await run(String(req.params.a)), asked = typeof req.query.with === "string" ? req.query.with : undefined;
     if (!a || a.run.live) return undefined;

@@ -14,9 +14,11 @@ const CAUSE_BEFORE = 10;
 const BRIEF = 3;
 /** A dungeon group is small, but a world boss draws a crowd. */
 export const MOST_PLAYERS = 200;
+/** Whoever does something is active for this many seconds from then on. About one global cooldown and a short cast. Ticks of an effect over time don't count. */
+const BUSY = 3;
 const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000 };
 
-interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape }
+interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape; /** When each player last did something, and the active seconds before that. */ busy: Map<number, { last: number; before: number }> }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
 
 /** Turns a stream into a run, a few events at a time. `run()` can be asked for at any moment. */
@@ -63,6 +65,10 @@ export class RunBuilder {
     const what = (id: number | undefined) => (id === undefined ? UNKNOWN : this.abilities.get(id) ?? bad(`There's no ability ${id}.`));
     const by = (id: string | undefined) => (id === undefined ? UNKNOWN : this.slot.has(id) ? "Another player" : this.units.get(id)!.name);
     const add = (l: number[], i: number, n: number) => { l[i] = (l[i] ?? 0) + n; };
+    if (e.e === "hit" || e.e === "heal" || e.e === "miss" || e.e === "interrupt") {
+      const p = this.slot.get(e.from), f = p === undefined || e.periodic || e.fall ? undefined : this.fight(e.from, e.to);
+      if (f) { const b = f.busy.get(p!) ?? { last: t, before: 0 }; b.before += Math.min(BUSY, t - b.last); b.last = t; f.busy.set(p!, b); }
+    }
     switch (e.e) {
       case "guild": if (this.guilds.size > LIMITS.players) bad("Too many guilds."); this.guilds.set(e.id, { who: e.who, name: e.name }); break;
       case "player": {
@@ -92,7 +98,7 @@ export class RunBuilder {
         const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
         r.attempts.push(a);
         this.attempts.set(e.fight, a);
-        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape() });
+        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape(), busy: new Map() });
         break;
       }
       case "over": {
@@ -209,7 +215,7 @@ export class RunBuilder {
     const r = this.r, full = (l: number[]) => r.players.map((_, i) => l[i] ?? 0), open = new Map([...this.fights.values()].map((f) => [f.a, f]));
     return { ...r, ...(this.over ? {} : { live: true }), players: r.players.map((p) => ({ ...p })), deaths: [...r.deaths], health: [...r.health], attempts: r.attempts.map((a) => {
       const f = open.get(a);
-      return { ...a, ...(a.loot ? { loot: a.loot.map((d) => ({ ...d, awards: [...d.awards] })) } : {}), damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, detail: detail(f) } : {}) };
+      return { ...a, ...(a.loot ? { loot: a.loot.map((d) => ({ ...d, awards: [...d.awards] })) } : {}), damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, active: this.active(f, r.length), detail: detail(f) } : {}) };
     }) };
   }
   /** Who's who for the server that sent this. Never part of a page. */
@@ -241,7 +247,8 @@ export class RunBuilder {
     const h = here.reduce((n, p) => n + p.hp!, 0) / here.length, l = this.r!.health;
     if (l.length && l[l.length - 1].t === t) l[l.length - 1].h = h; else l.push({ t, h });
   }
-  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, detail: detail(f) }); this.past.set(f.a, this.draw(f, t - f.a.start)); }
+  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, active: this.active(f, t), detail: detail(f) }); this.past.set(f.a, this.draw(f, t - f.a.start)); }
+  private active(f: Fight, t: number): number[] { return this.r!.players.map((_, i) => { const b = f.busy.get(i); return b ? Math.round((b.before + Math.min(BUSY, t - b.last)) * 10) / 10 : 0; }); }
   private did(f: Fight, player: number, ability: string, heal: boolean): Use {
     const k = `${player}|${heal}|${ability}`; let u = f.did.get(k);
     if (!u) f.did.set(k, (u = { player, ability, heal, n: 0, crits: 0, multis: 0, total: 0, most: 0, over: 0, missed: 0 }));

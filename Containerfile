@@ -13,7 +13,7 @@ ENV NODE_ENV=production FCON_HOST=0.0.0.0
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist/src ./dist/src
-COPY package.json ./
+COPY package.json CHANGELOG.md ./
 COPY public ./public
 COPY protocol ./protocol
 COPY migrations ./migrations

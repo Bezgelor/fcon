@@ -13,6 +13,7 @@ import type { Group, Listed, One, Row, Same, Standing } from "./db.ts";
 import { KINDS, type Ask, type Found } from "./events.ts";
 import { data, html, raw, type Html } from "./html.ts";
 import type { Now } from "./live.ts";
+import { SOURCE, version, type Note } from "./notes.ts";
 
 /** Changes with the styles, so a new version never shows up in the old ones. */
 const look = createHash("sha256").update(readFileSync(new URL("../../../public/site.css", import.meta.url))).digest("hex").slice(0, 8);
@@ -32,7 +33,7 @@ const pencilBar = (share: number, text: string, seed: number, color = "", unit =
 const table = (left: string, heads: string[], rows: (string | number | Html)[][]) => html`<table class="${left}"><tr>${heads.map((h) => html`<th>${h}</th>`)}</tr>${rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</table>`;
 const liveTag = html`<b class="now">Live</b>`;
 
-interface Page { title: string; tab?: "runs" | "rankings" | "how"; hero: Html; sample?: boolean; api?: string; main?: Html }
+interface Page { title: string; tab?: "runs" | "rankings" | "how" | "notes"; hero: Html; sample?: boolean; api?: string; main?: Html }
 export function page(v: View, o: Page, body: Html): string {
   const tab = (id: string, href: string, t: string) => html`<a href="${href}"${o.tab === id ? raw(' aria-current="page"') : ""}>${t}</a>`;
   return html`<!DOCTYPE html>
@@ -41,8 +42,9 @@ export function page(v: View, o: Page, body: Html): string {
 <body data-zone="${v.zone}">${raw(filters)}<div class="page">
 <header class="paint">${raw(star)}<div class="wrap"><nav class="top" aria-label="Main"><a class="br s" href="/">FCON</a>${tab("runs", "/", "Runs")}${tab("rankings", "/rankings", "Rankings")}${tab("how", "/how", "How it works")}</nav>${o.hero}</div></header>
 ${o.sample ? html`<p class="wrap samplenote">Sample. Every player and number here is made up.</p>` : ""}<main${o.main ?? ""}>${body}</main>
-<footer class="wrap foot">${o.api ? html`<a href="${o.api}">This page as data (JSON)</a><br>` : ""}FCON is made by players. It isn't connected to NCSOFT or Carbine Studios.</footer></div></body></html>`.text;
+<footer class="wrap foot"><div class="links"><a class="ver" href="/release-notes"${o.tab === "notes" ? raw(' aria-current="page"') : ""}><span>FCON ${version}</span> Release notes</a>${o.api ? html`<a href="${o.api}">This page as data (JSON)</a>` : ""}</div><p>FCON is made by players. It isn't connected to NCSOFT or Carbine Studios.</p><a class="git" href="${SOURCE}" title="FCON on GitHub" aria-label="FCON on GitHub">${raw(github)}</a></footer></div></body></html>`.text;
 }
+const github = `<svg viewBox="0 0 98 96" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M41.4395 69.3848C28.8066 67.8535 19.9062 58.7617 19.9062 46.9902C19.9062 42.2051 21.6289 37.0371 24.5 33.5918C23.2559 30.4336 23.4473 23.7344 24.8828 20.959C28.7109 20.4805 33.8789 22.4902 36.9414 25.2656C40.5781 24.1172 44.4062 23.543 49.0957 23.543C53.7852 23.543 57.6133 24.1172 61.0586 25.1699C64.0254 22.4902 69.2891 20.4805 73.1172 20.959C74.457 23.543 74.6484 30.2422 73.4043 33.4961C76.4668 37.1328 78.0937 42.0137 78.0937 46.9902C78.0937 58.7617 69.1934 67.6621 56.3691 69.2891C59.623 71.3945 61.8242 75.9883 61.8242 81.252L61.8242 91.2051C61.8242 94.0762 64.2168 95.7031 67.0879 94.5547C84.4102 87.9512 98 70.6289 98 49.1914C98 22.1074 75.9883 6.69539e-07 48.9043 4.309e-07C21.8203 1.92261e-07 -1.9479e-07 22.1074 -4.3343e-07 49.1914C-6.20631e-07 70.4375 13.4941 88.0469 31.6777 94.6504C34.2617 95.6074 36.75 93.8848 36.75 91.3008L36.75 83.6445C35.4102 84.2188 33.6875 84.6016 32.1562 84.6016C25.8398 84.6016 22.1074 81.1563 19.4277 74.7441C18.375 72.1602 17.2266 70.6289 15.0254 70.3418C13.877 70.2461 13.4941 69.7676 13.4941 69.1934C13.4941 68.0449 15.4082 67.1836 17.3223 67.1836C20.0977 67.1836 22.4902 68.9063 24.9785 72.4473C26.8926 75.2227 28.9023 76.4668 31.2949 76.4668C33.6875 76.4668 35.2187 75.6055 37.4199 73.4043C39.0469 71.7773 40.291 70.3418 41.4395 69.3848Z"/></svg>`;
 const plainHero = (h: string, p: Html | string = "", stat: Html | "" | undefined = "") => html`<section class="mast"><div><h1 class="s">${h}</h1>${p ? html`<p>${p}</p>` : ""}</div>${stat ?? ""}</section>`;
 export const message = (v: View, title: string, text: string) => page(v, { title: `${title} · FCON`, hero: plainHero(title) }, html`<div class="wrap sec"><p class="lead">${text}</p><p class="gap"><a class="act ln" href="/">Back to the runs</a></p></div>`);
 
@@ -212,6 +214,8 @@ ${b.boss ? html`<div class="wrap sec" id="players">${tape("Players")}<div class=
 <div class="wrap"><p class="note">Each group and each player appears once, with their best. Only won fights and finished public runs count. Numbers say little about who interrupted, dodged, or kept the others alive, so look at the run as well.</p></div>`);
 }
 
+export const notesPage = (v: View, notes: Note[]) => page(v, { title: "Release notes · FCON", tab: "notes", hero: plainHero("Release notes"), api: "/api/v1/release-notes" }, html`<div class="wrap sec news">
+${notes.map((n) => html`<article id="${n.version}"><p class="when"><a href="#${n.version}">FCON ${n.version}</a>, ${n.date}</p><h2>${n.heading}</h2><ul>${n.changes.map((c) => html`<li>${c}</li>`)}</ul></article>`)}</div>`);
 export const howPage = (v: View, keepDays: number) => page(v, { title: "How it works · FCON", tab: "how", hero: plainHero("How it works", "No game server is sending its runs here yet. This is how it works when one does.") }, html`<div class="wrap sec how">
 ${tape("There's nothing to install")}<p>A WildStar server that works with FCON sends its dungeon and expedition runs here while they're being played. The page of a run fills in as it happens, so others can watch.</p>
 ${tape("Who can see a run")}<p>There are no accounts here. Every run, player, and guild has a page with an address nobody can guess, and whoever has the address can open it. Your server's own site gives you the address of your page.</p><p>The group can pass on its run's address, or make the run public. Then it's on the front page too.</p>

@@ -343,6 +343,14 @@ test("the pretend server, and pages that say it's made up", { skip }, async () =
   await db.tidy();
 });
 
+test("the version and the release notes", { skip }, async () => {
+  const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")), x = await (await get("/api/v1/release-notes")).json(), page = await text("/release-notes");
+  // The version that runs has notes, and they're the newest.
+  assert.equal(x.version, version); assert.equal(x.notes[0].version, version);
+  for (const n of x.notes) { assert.ok(n.heading && n.date && n.changes.length, n.version); assert.ok(page.includes(`id="${n.version}"`)); }
+  for (const p of ["/", "/how", "/rankings", "/run/nope"]) { const t = await (await get(p)).text(); assert.ok(t.includes(`FCON ${version}`), p); assert.match(t, /href="\/release-notes"/); assert.match(t, /href="https:\/\/github\.com\/Bezgelor\/fcon"/); }
+});
+
 test("other sites can read, nobody can write, and addresses don't get out", { skip }, async () => {
   const a = await get("/api/v1/runs"); assert.equal(a.headers.get("access-control-allow-origin"), "*"); assert.equal(a.headers.get("cross-origin-resource-policy"), "cross-origin");
   const h = await get("/"); assert.equal(h.headers.get("referrer-policy"), "no-referrer"); assert.match(h.headers.get("x-robots-tag")!, /noindex/); assert.equal(h.headers.get("access-control-allow-origin"), null); assert.match(h.headers.get("content-security-policy")!, /default-src 'none'/);

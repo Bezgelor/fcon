@@ -9,6 +9,7 @@ import { KEEP_DAYS, type Row, type Same, type Store } from "./db.ts";
 import { events, KINDS, type Ask, type Kind } from "./events.ts";
 import { WHO as ADDRESS } from "./feed.ts";
 import { MOST_BATCH, type Live } from "./live.ts";
+import { notes, version } from "./notes.ts";
 import * as pages from "./pages.ts";
 
 const READY = 24, MOST_WATCHERS = 1000, MOST_FROM_ONE = 40;
@@ -60,6 +61,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
   app.get("/api/v1/now", async (_, res) => { const n = await live.now(), { startedAt: _s, ...r } = n.run; res.json({ kind: n.kind, ...(n.address ? api.to("runs", n.address) : {}), ...(n.when ? { when: n.when } : {}), at: n.at, speed: n.speed, run: r }); });
   app.get("/how", (_, res) => void res.send(pages.howPage(view(res), KEEP_DAYS)));
 
+  both("/release-notes", "release-notes", async () => notes, (res, x) => pages.notesPage(view(res), x), (x) => ({ version, notes: x }));
   both("/run/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined), (x) => api.run(x));
   both("/run/:a/compare", "runs/:a/compare", async (req) => {
     const a = await run(String(req.params.a)), asked = typeof req.query.with === "string" ? req.query.with : undefined;

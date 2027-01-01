@@ -1,6 +1,14 @@
 # Release notes
 
+## 0.6.1 (January 1, 2027)
+
+Know which version you're looking at
+
+- The bottom of every page shows FCON's version and links to these release notes and to FCON on GitHub. Other sites can read the notes as JSON, too.
+
 ## 0.6.0 (January 1, 2027)
+
+Watch the fight, and see who's best
 
 - Watch the fight itself: while a boss fight is on, the front page and the run's page show the boss, everyone fighting it, and every blow, heal, and death as it lands. The boss empties as its health drops. Older fights have a "Watch this fight" button, and you can drag back to any moment.
 - Damage and healing stand side by side, for each second over the last ten, with a star on whoever leads. A rope between them shows whether healing keeps up with the damage coming in.
@@ -13,3 +21,17 @@
 - Boss attempts can show items, quantities, and recipients when your server sends them. Each stack appears once, even when the roll finishes later.
 - The front page follows public runs live and favors boss fights. Between runs it replays a recent copy with replacement names and IDs, starting at the first pull. A sample fills in when no copy is available.
 - Privacy changes apply to future runs only. Each run keeps the names and guilds the server sent for it. Your character page can still link runs under different names.
+
+## 0.5.0 (December 31, 2026)
+
+Addresses your server can link to
+
+- The page of a run, a player, or a guild has the ID from your server's feed as its address, so your server's own site can link you straight to it.
+
+## 0.4.0 (December 30, 2026)
+
+The first version online
+
+- Every run gets a hand-drawn map with each attempt, each death, and what caused it, plus how the group held up, who did what, and a comparison with another run. It fills in while the run is being played.
+- Players and guilds have pages of their own, and every page with runs is there as JSON.
+- FCON shows names as your server sends them. Until a server sends its runs, every run here is a made-up sample.

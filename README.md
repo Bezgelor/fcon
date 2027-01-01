@@ -51,6 +51,7 @@ No key is needed to read, and other websites may read it from a browser.
 | Page | API |
 |---|---|
 | `/` | `/api/v1/runs` for the public runs, `/api/v1/now` for what the front page is playing |
+| `/release-notes` | `/api/v1/release-notes`, from `CHANGELOG.md` |
 | `/run/{id}` | `/api/v1/runs/{id}` |
 | | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more` and `beats`, then `over` |
 | | `/api/v1/runs/{id}/fights/{number}`: one finished fight, blow by blow |

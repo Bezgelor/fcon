@@ -9,6 +9,7 @@ import { roster, stats } from "../src/lib/stats.ts";
 import { single, together } from "../src/lib/sums.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
+import { csv, text } from "../src/server/api.ts";
 import { readBatch } from "../src/server/check.ts";
 import { BOSS, calls, Film, OTHER, parts, showing } from "../src/lib/fight.ts";
 import { reel } from "../src/lib/play.ts";
@@ -251,4 +252,10 @@ test("a replay slows down for the fights and never jumps", () => {
     for (let t = 0; t <= r.length; t += 3.7) assert.ok(Math.abs(c.at(c.wall(t)) - t) < 1e-6); assert.equal(c.at(0), 0); assert.equal(c.at(c.length + 99), r.length); assert.ok(c.length < r.length / 2);
     const a = r.attempts[0]; assert.ok(Math.abs(c.wall(a.start + 30) - c.wall(a.start) - 10) < 1e-6); assert.equal(showing(r, a.start - 1), -1); assert.equal(showing(r, a.start), 0); assert.equal(showing(r, a.start + a.length + 1), 0); assert.equal(showing(r, a.start + a.length + 13), -1);
   }
+});
+
+test("a table for a spreadsheet", () => {
+  assert.equal(csv(["a", "b"], [{ a: 'say "hi", twice', b: -1 }, { a: "=1+1" }, { a: "-x", b: true }, { a: "two\nlines" }]), 'a,b\r\n"say ""hi"", twice",-1\r\n\'=1+1,\r\n\'-x,true\r\n"two\nlines",\r\n');
+  const long = text({ summary: "S.", facts: { place: "P", gone: undefined }, lists: { health: Array.from({ length: 900 }, () => ({ at_seconds: 1 })), deaths: [{ name: "A" }], loot: [] } }, "G", "http://x/y?a=1", () => ["name", "player"]);
+  assert.equal(long, "S.\n\nplace: P\nguide: G\n\n## health\n900 rows: http://x/y?a=1&format=csv&list=health\n\n## deaths\nname\nA\n");
 });

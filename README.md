@@ -36,6 +36,7 @@ The tests create a database of their own there and drop it at the end. Without t
 | `src/lib/fight.ts` | One fight, blow by blow, and who does what in it |
 | `src/lib` | The rest: the sentences, the numbers, and the drawings. No server or browser code, so both use the same files |
 | `src/server/live.ts` | The runs that are going on, and who's watching |
+| `src/server/guide.ts` | What the data means. The guide, the downloads, and the OpenAPI description come from it |
 | `src/server` | Pages, the API, and the database |
 | `src/server/pretend.ts` | The pretend game server. Its feed is the smallest complete example of the protocol |
 | `src/client` | Draws what depends on the width of the page, and follows a live run |
@@ -47,21 +48,12 @@ Pages are written on the server. Without JavaScript you still get the words and 
 ## Addresses and the API
 
 There are no accounts. A run, a player, and a guild each have a secret address, made from the random id in the game server's feed, and every page has the same content as JSON.
-No key is needed to read, and other websites may read it from a browser.
+No key is needed to read, and other websites may read it from a browser. Put `/api/v1` in front of a page's path and use the plural: `/run/{id}` is `/api/v1/runs/{id}`.
 
-| Page | API |
-|---|---|
-| `/` | `/api/v1/runs` for the public runs, `/api/v1/now` for what the front page is playing |
-| `/release-notes` | `/api/v1/release-notes`, from `CHANGELOG.md` |
-| `/run/{id}` | `/api/v1/runs/{id}` |
-| | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more` and `beats`, then `over` |
-| `/run/{id}?sum=won` | `/api/v1/runs/{id}/totals?sum=won`: attempts added up. `sum` is `all`, `won`, or `failed`, and `boss` narrows it to one, counted from 1 |
-| | `/api/v1/runs/{id}/fights/{number}`: one finished fight, blow by blow |
-| `/run/{id}?attempt=2&show=healing&player=1&from=20&to=40` | `/api/v1/runs/{id}/graphs/{number}`: one fight over time, for each player and ability. Each list has one number for every `step` seconds, from the pull on |
-| `/run/{id}/events?attempt=2` | `/api/v1/runs/{id}/events?attempt=2`: everything that happened, 200 at a time. Narrow it with `player`, `kind`, `ability`, `from`, and `to` |
-| `/run/{id}/compare?with={id}` | `/api/v1/runs/{id}/compare?with={id}` |
-| `/player/{id}` | `/api/v1/players/{id}` |
-| `/guild/{id}` | `/api/v1/guilds/{id}` |
+Every address, parameter, list, and field is described in `src/server/guide.ts`, and FCON shows that as a page (`/data`), as text (`/llms.txt`), as JSON (`/api/v1`), and as an OpenAPI description (`/openapi.json`).
+A test checks that no page and no field is missing there.
+
+Two kinds of addresses belong to FCON's own pages and can change at any time: `/page/…`, and `/api/v1/runs/{id}/live`, the stream that live pages draw from.
 
 A run's page never links to its players or guilds. Only the game server's project hands those addresses out.
 

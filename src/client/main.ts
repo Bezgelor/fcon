@@ -37,7 +37,7 @@ async function visit(url: string, push: boolean, quiet = false): Promise<void> {
   try {
     const res = await fetch(url), next = new DOMParser().parseFromString(await res.text(), "text/html"), now = document.querySelector("main"), then = next.querySelector("main");
     if (!res.ok || !now || !then) throw new Error();
-    const open = all("details.exact").some((d) => (d as HTMLDetailsElement).open), focus = document.activeElement?.getAttribute("href");
+    const opened = ["details.exact", "details.take"].filter((q) => all(q).some((d) => (d as HTMLDetailsElement).open)), focus = document.activeElement?.getAttribute("href");
     // While a run is going on, its sheet stays: a fight may be playing on it.
     keepOver(then);
     const sheet = now.querySelector(".sheet"), fresh = then.querySelector(".sheet");
@@ -47,7 +47,7 @@ async function visit(url: string, push: boolean, quiet = false): Promise<void> {
       sheet.before(...all.slice(0, i)); sheet.after(...all.slice(i + 1));
     } else now.replaceWith(then);
     document.title = next.title;
-    if (open) for (const d of all("details.exact")) (d as HTMLDetailsElement).open = true;
+    for (const d of opened.flatMap((q) => all(q))) (d as HTMLDetailsElement).open = true;
     if (push) history.pushState(null, "", url);
     draw(); graphs();
     if (focus) all("a[data-soft]").find((a) => a.getAttribute("href") === focus)?.focus({ preventScroll: true });
@@ -170,7 +170,7 @@ function home(): void {
       return;
     }
     const tape = reel(film), from = performance.now() - tape.wall(Number(page.at)) * 1000, now = () => tape.at((performance.now() - from) / 1000);
-    const stage = new Stage({ head: now, speed: Number(page.speed) }, (n) => (page.feature ? `/api/v1/runs/${page.feature}/fights/${n + 1}` : `/api/v1/now/fights/${n + 1}?playing=${page.playing}`));
+    const stage = new Stage({ head: now, speed: Number(page.speed) }, (n) => (page.feature ? `/page/runs/${page.feature}/fights/${n + 1}` : `/page/now/fights/${n + 1}?playing=${page.playing}`));
     paper = film.length;
     let timer: ReturnType<typeof setTimeout>;
     const step = () => {
@@ -189,7 +189,7 @@ function home(): void {
     checking = true;
     try {
       const options = { cache: "no-store", signal: AbortSignal.timeout(8000) } as const;
-      const res = await fetch("/api/v1/now/selection", options);
+      const res = await fetch("/page/now", options);
       if (!res.ok) return;
       const { kind, address, playing } = await res.json(), page = main.dataset;
       if (kind === page.now && address === page.feature && playing === page.playing) return;
@@ -212,6 +212,17 @@ function home(): void {
   setInterval(follow, 4000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = ""; show(); void follow(); } });
 }
+/** The page's numbers as text. The browser only lets us copy right after a click, so it gets a promise. */
+document.addEventListener("click", async (e) => {
+  const b = (e.target as Element).closest?.<HTMLButtonElement>("button[data-copy]");
+  if (!b) return;
+  const was = b.textContent!, get = async () => { const res = await fetch(b.dataset.copy!); if (!res.ok) throw new Error(); return res.text(); };
+  try {
+    if (typeof ClipboardItem === "function") await navigator.clipboard.write([new ClipboardItem({ "text/plain": get().then((t) => new Blob([t], { type: "text/plain" })) })]); else await navigator.clipboard.writeText(await get());
+    b.textContent = "Copied";
+  } catch { b.textContent = "Copying didn't work"; }
+  setTimeout(() => { b.textContent = was; }, 2500);
+});
 /** A finished fight, from its start, when somebody asks for it. */
 let own: FightView | undefined;
 document.addEventListener("click", async (e) => {

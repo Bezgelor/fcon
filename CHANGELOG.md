@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.9.0 (January 1, 2027)
+
+Take the numbers with you
+
+- Every page with numbers has "Download or copy these numbers" at its bottom: all of it as JSON, each table as a CSV file for a spreadsheet, or the whole page as text to paste somewhere else.
+- A run has one file with every single event, as long as its recording is kept.
+- "Data for other tools" explains every address, table, and field, for people and for programs (`/llms.txt`, `/api/v1`, and `/openapi.json`).
+- The data itself changed: names stand beside the numbers, players and attempts count from 1, field names say what they mean and in which unit, and each answer starts with a summary. Whoever read the old format has to adapt.
+
 ## 0.8.1 (January 1, 2027)
 
 Graphs for older runs

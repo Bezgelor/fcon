@@ -6,7 +6,7 @@ import type { Attempt, Death, Player, Run } from "../lib/types.ts";
 import { clock, labels, plural, short, whole } from "../lib/words.ts";
 
 /* One fight over time: a line for each player, or for each ability of one player, and a part of it to look at. */
-type Answer = Pick<Curves, "start" | "length" | "step" | "everyone" | "abilities"> & { lines: Curves["players"]; players: Player[]; boss: string; left: number | null; boss_health: Attempt["boss_health"]; deaths: Omit<Death, "attempt">[] };
+type Answer = Omit<Curves, "players"> & { lines: Curves["players"]; players: Player[]; left: number | null; boss_health: Attempt["boss_health"]; deaths: Death[] };
 interface Row { name: string; about?: string; sign?: string; who?: number; n?: number[]; line: [number, number][]; top: number; color: string; deaths: Answer["deaths"]; high?: boolean }
 const COLOR: Record<Over, string> = { damage: "var(--a)", healing: "var(--o)", taken: "var(--foe)" }, MOST = 10;
 const el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls = "", text = ""): HTMLElementTagNameMap[T] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -41,7 +41,8 @@ class View {
       const res = await fetch(this.host.dataset.over!);
       if (res.status === 404) return void this.host.replaceChildren(el("p", "note tight", "There's no graph of this fight. Its recording was already gone when FCON learned to draw them."));
       if (!res.ok) throw new Error();
-      this.data = await res.json(); this.show();
+      const { players: lines, ...x } = await res.json() as Curves, r = this.run(), n = Number(this.host.dataset.attempt) - 1, a = r.attempts[n];
+      this.data = { ...x, lines, players: r.players, left: a?.left ?? null, boss_health: a?.boss_health ?? [], deaths: r.deaths.filter((d) => d.attempt === n) }; this.show();
     } catch { if (!this.data) this.host.replaceChildren(el("p", "note tight", "The graph didn't load. Try again in a minute.")); }
   }
 

@@ -1,16 +1,17 @@
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import express, { type NextFunction, type Request, type Response } from "express";
+import express, { type NextFunction, type RequestHandler, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { WHICH, type Which } from "../lib/sums.ts";
 import type { Run } from "../lib/types.ts";
 import { bossesOf } from "../lib/words.ts";
-import { Api } from "./api.ts";
+import { Api, csv, csvLine, json as asJson, text as asText, type Answer } from "./api.ts";
 import type { Config } from "./config.ts";
 import { KEEP_DAYS, type Row, type Same, type Store } from "./db.ts";
-import { events, KINDS, type Ask, type Kind } from "./events.ts";
+import { events, every, KINDS, type Ask, type Kind } from "./events.ts";
 import { WHO as ADDRESS } from "./feed.ts";
+import { guideData, guideText, LISTS, openApi, type List } from "./guide.ts";
 import { MOST_BATCH, type Live } from "./live.ts";
 import { notes, version } from "./notes.ts";
 import * as pages from "./pages.ts";
@@ -45,12 +46,23 @@ export function makeApp(c: Config, db: Store, live: Live) {
     next();
   });
   const view = (res: Response) => res.locals.view as pages.View;
-  const lost = (req: Request, res: Response) => void (req.path.startsWith("/api/") ? res.status(404).json({ error: "There's nothing at this address." }) : res.status(404).send(pages.message(view(res), "Not found", /^\/(player|guild|run)\//.test(req.path) ? "There's nothing at this address yet. If the game's website sent you here, it fills in with the first run." : "There's nothing at this address.")));
+  const lost = (req: Request, res: Response) => void (/^\/(api|page)\//.test(req.path) ? res.status(404).json({ error: "There's nothing at this address." }) : res.status(404).send(pages.message(view(res), "Not found", /^\/(player|guild|run)\//.test(req.path) ? "There's nothing at this address yet. If the game's website sent you here, it fills in with the first run." : "There's nothing at this address.")));
   app.param("a", (req, res, next, a) => (ADDRESS.test(a) ? next() : lost(req, res)));
 
-  const both = <T>(path: string, name: string, find: (req: Request) => Promise<T | undefined>, page: (res: Response, x: T, req: Request) => string, json: (x: T) => unknown) => {
+  const guide = new URL("/api/v1", c.baseUrl).href, fieldsOf = (l: List) => LISTS[l][1] as string[];
+  /** The same facts as JSON, as one table for a spreadsheet, or as text to read or paste. */
+  const data = (name: string, find: (req: Request) => Promise<Answer | undefined>, ...before: RequestHandler[]) => void app.get(`/api/v1/${name}`, ...before, async (req, res) => {
+    const { format = "json", list } = req.query, a = await find(req);
+    if (!a) return lost(req, res);
+    if (format === "json") return void res.json(asJson(a, guide));
+    if (format === "text") return void res.type("text").send(asText(a, guide, new URL(without(req.originalUrl, "format"), c.baseUrl).href, fieldsOf));
+    const has = Object.keys(a.lists) as List[], one = list === undefined ? has[0] : has.find((l) => l === list);
+    if (format !== "csv" || !one) return void res.status(400).json({ error: format === "csv" ? `There's no such list here. These are: ${has.join(", ")}.` : "The format is json, csv, or text.", guide });
+    res.type("csv").attachment(`fcon-${one.replaceAll("_", "-")}.csv`).send(csv(fieldsOf(one), a.lists[one]!));
+  });
+  const both = <T>(path: string, name: string, find: (req: Request) => Promise<T | undefined>, page: (res: Response, x: T, req: Request) => string, answer: (x: T) => Answer) => {
     app.get(path, async (req, res) => { const x = await find(req); x === undefined ? lost(req, res) : void res.send(page(res, x, req)); });
-    app.get(`/api/v1/${name}`, async (req, res) => { const x = await find(req); x === undefined ? lost(req, res) : void res.json(json(x)); });
+    data(name, async (req) => { const x = await find(req); return x === undefined ? undefined : answer(x); });
   };
   const full = <T extends Row>(rows: T[]) => Promise.all(rows.map((r) => live.full(r)));
   const run = async (a: string) => { const r = await db.at(a); return r && live.full(r); };
@@ -62,18 +74,22 @@ export function makeApp(c: Config, db: Store, live: Live) {
     return q.boss !== undefined && boss === undefined ? undefined : { which: q.sum as Which, boss };
   };
   app.get("/", async (_, res) => { const now = await live.now(), runs = await full(await db.publicRuns()); res.send(pages.home(view(res), now, runs, now.kind === "sample")); });
-  app.get("/api/v1/runs", async (_, res) => void res.json({ runs: (await full(await db.publicRuns())).map((r) => api.brief(r)) }));
-  app.get("/api/v1/now/selection", async (_, res) => {
+  data("runs", async () => api.runs(await full(await db.publicRuns())));
+  app.get("/page/now", async (_, res) => {
     const { kind, address, playing } = await live.now();
     res.json({ kind, address: address ?? "", playing: playing ?? "" });
   });
-  app.get("/api/v1/now", async (_, res) => { const n = await live.now(), { startedAt: _s, ...r } = n.run; res.json({ kind: n.kind, ...(n.address ? api.to("runs", n.address) : {}), ...(n.when ? { when: n.when } : {}), at: n.at, speed: n.speed, run: r }); });
+  data("now", async () => api.now(await live.now()));
+  app.get("/api/v1", (_, res) => void res.json(guideData(c.baseUrl)));
+  app.get("/llms.txt", (_, res) => void res.type("text/plain").send(guideText(c.baseUrl)));
+  app.get("/openapi.json", (_, res) => void res.set({ "Access-Control-Allow-Origin": "*", "Cross-Origin-Resource-Policy": "cross-origin" }).json(openApi(c.baseUrl)));
+  app.get("/data", (_, res) => void res.send(pages.dataPage(view(res), c.baseUrl)));
   app.get("/how", (_, res) => void res.send(pages.howPage(view(res), KEEP_DAYS)));
 
-  both("/release-notes", "release-notes", async () => notes, (res, x) => pages.notesPage(view(res), x), (x) => ({ version, notes: x }));
+  both("/release-notes", "release-notes", async () => notes, (res, x) => pages.notesPage(view(res), x), (x) => api.notes(x, version));
   both("/run/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined, sumOf(x.run, req)), (x) => api.run(x));
   // The numbers behind the run page's "Added up".
-  app.get("/api/v1/runs/:a/totals", async (req, res) => { const s = await run(String(req.params.a)), of = s && sumOf(s.run, { query: { sum: "all", ...req.query } }); s && of ? void res.json(api.totals(s, of)) : lost(req, res); });
+  data("runs/:a/totals", async (req) => { const s = await run(String(req.params.a)), of = s && sumOf(s.run, { query: { sum: "all", ...req.query } }); return s && of && api.totals(s, of); });
   both("/run/:a/compare", "runs/:a/compare", async (req) => {
     const a = await run(String(req.params.a)), asked = typeof req.query.with === "string" ? req.query.with : undefined;
     if (!a || a.run.live) return undefined;
@@ -82,7 +98,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     // Someone who knows the address of a private run may compare it as well, by the same rules.
     if (asked && !b && ADDRESS.test(asked)) { const o = await run(asked), same = (x: pages.Full) => [x.server_id, x.run.place, x.run.players.length, x.run.version, x.run.difficulty].join("|"); if (o && o.id !== a.id && !o.run.live && same(o) === same(a)) others.unshift((b = o)); }
     return { a, others, b };
-  }, (res, x) => pages.comparePage(view(res), x.a, x.others, x.b), (x) => (x.b ? api.compare(x.a, x.b) : { a: api.brief(x.a), b: null }));
+  }, (res, x) => pages.comparePage(view(res), x.a, x.others, x.b), (x) => api.compare(x.a, x.b));
   // Reading a recording is the most work a page can ask for.
   app.use(["/run/:a/events", "/api/v1/runs/:a/events"], limit(60));
   both("/run/:a/events", "runs/:a/events", async (req): Promise<pages.Events | undefined> => {
@@ -97,11 +113,26 @@ export function makeApp(c: Config, db: Store, live: Live) {
     return { run: s, asked, attempt, death, stretch: since === undefined ? undefined : [since, till!], query, found: words ? await events(db, s.id, r, words, asked) : undefined };
   }, (res, x) => pages.eventsPage(view(res), x), (x) => api.events(x));
 
+  // All of it in one file, sent as it's read, so a long fight of two hundred never sits in memory.
+  app.get("/api/v1/runs/:a/events/all", limit(5), async (req, res) => {
+    const s = await run(String(req.params.a)), words = s && (await db.hasRecording(s.id)) ? await live.words(s) : null, { format = "csv" } = req.query;
+    if (!s || !words) return lost(req, res);
+    if (format !== "csv" && format !== "json") return void res.status(400).json({ error: "The format is csv or json.", guide });
+    res.type(format === "csv" ? "csv" : "application/x-ndjson").attachment(`fcon-events.${format === "csv" ? "csv" : "ndjson"}`);
+    if (format === "csv") res.write(fieldsOf("events").join(",") + "\r\n");
+    for await (const lines of every(db, s.id, s.run, words)) {
+      if (res.destroyed) return;
+      const part = lines.map(api.event).map((r) => (format === "csv" ? csvLine(fieldsOf("events"), r) : JSON.stringify(r) + "\n")).join("");
+      if (!res.write(part)) await new Promise<void>((go) => { const on = () => { res.off("drain", on).off("close", on); go(); }; res.on("drain", on).on("close", on); });
+    }
+    res.end();
+  });
+
   // One fight, blow by blow. A finished one never changes, so the last few are kept ready.
   const ready = new Map<string, Buffer>();
   const sendFight = (req: Request, res: Response, body: Buffer) => { res.type("json").vary("Accept-Encoding"); if (/\bgzip\b/.test(req.get("accept-encoding") ?? "")) res.set("Content-Encoding", "gzip").end(body); else res.end(gunzipSync(body)); };
   const fights = limit(60);
-  app.get("/api/v1/runs/:a/fights/:n", fights, async (req, res) => {
+  app.get("/page/runs/:a/fights/:n", fights, async (req, res) => {
     const s = await run(String(req.params.a)), n = /^\d{1,4}$/.test(String(req.params.n)) ? Number(req.params.n) - 1 : -1, a = s?.run.attempts[n];
     if (!s || !a || a.going) return lost(req, res);
     const k = `${s.id}/${n}`;
@@ -115,11 +146,10 @@ export function makeApp(c: Config, db: Store, live: Live) {
     sendFight(req, res, body);
   });
   // One fight over time, for its graphs.
-  app.get("/api/v1/runs/:a/graphs/:n", limit(60), async (req, res) => {
-    const s = await run(String(req.params.a)), n = /^\d{1,4}$/.test(String(req.params.n)) ? Number(req.params.n) - 1 : -1, x = s?.run.attempts[n] && await live.graph(s, n);
-    s && x ? void res.json(api.graph(s, n, x)) : lost(req, res);
-  });
-  app.get("/api/v1/now/fights/:n", fights, (req, res) => { const f = live.sampleFight(String(req.query.playing), Number(req.params.n) - 1); f ? res.json(f) : lost(req, res); });
+  const graph = async (req: Request) => { const s = await run(String(req.params.a)), n = /^\d{1,4}$/.test(String(req.params.n)) ? Number(req.params.n) - 1 : -1, x = s?.run.attempts[n] && await live.graph(s, n); return s && x ? { s, n, x } : undefined; };
+  data("runs/:a/graphs/:n", async (req) => { const g = await graph(req); return g && api.graph(g.s, g.n, g.x); }, limit(60));
+  app.get("/page/runs/:a/graphs/:n", limit(60), async (req, res) => { const g = await graph(req); g ? void res.json(g.x) : lost(req, res); });
+  app.get("/page/now/fights/:n", fights, (req, res) => { const f = live.sampleFight(String(req.query.playing), Number(req.params.n) - 1); f ? res.json(f) : lost(req, res); });
 
   both("/rankings", "rankings", () => db.ranked(), (res, x) => pages.rankingsPage(view(res), x), (x) => api.rankings(x));
   both("/rankings/board", "rankings/board", async (req): Promise<pages.Board | undefined> => {
@@ -168,7 +198,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     // The path isn't logged: it can hold an address.
     if (status === 500) console.error(req.method, e);
     const text = status === 413 ? "That's too large." : status === 500 ? "Something broke on our side." : "That request isn't valid.";
-    /^\/api\//.test(req.originalUrl) ? res.status(status).json({ error: text }) : res.status(status).type("text").send(text + "\n");
+    /^\/(api|page)\//.test(req.originalUrl) ? res.status(status).json({ error: text }) : res.status(status).type("text").send(text + "\n");
   });
   return app;
 }
@@ -178,6 +208,7 @@ function stretch(q: Request["query"], length: number): [number, number] | [] {
   const num = (x: unknown) => (typeof x === "string" && /^\d{1,5}(\.\d{1,3})?$/.test(x) ? Number(x) : NaN), a = num(q.from), b = Math.min(length, num(q.to));
   return a < b ? [a, b] : [];
 }
+const without = (url: string, k: string) => { const u = new URL(url, "http://x"); u.searchParams.delete(k); return u.pathname + u.search; };
 function cookie(req: Request, name: string): string | undefined {
   const v = (req.get("cookie") ?? "").split(";").map((p) => p.trim()).find((p) => p.startsWith(name + "="))?.slice(name.length + 1);
   try { return v && decodeURIComponent(v); } catch { return undefined; }

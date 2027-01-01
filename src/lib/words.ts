@@ -96,12 +96,13 @@ export function compareLine(a: Run, b: Run, bDate: string): string {
   return `${time} ${dd === 0 ? "The same number of deaths." : `${cap(Math.abs(dd))} ${dd > 0 ? "fewer" : "more"} ${plural(Math.abs(dd), "death")}.`}`;
 }
 
-export interface Row { label: string; a: string; b: string; diff: string; better: -1 | 0 | 1 }
+export interface Row { label: string; a: string; b: string; diff: string; better: -1 | 0 | 1; unit: "seconds" | "count" | "per second"; raw: [number, number] }
 /** The exact numbers for two runs. Bosses only one group defeated are left out of the winning attempts. */
 export function compareTables(a: Run, b: Run): { title: string; rows: Row[] }[] {
   const row = (label: string, x: number, y: number, f: (n: number) => string, more: 1 | -1): Row => {
+    const raw: Row["raw"] = [Math.round(x * 100) / 100, Math.round(y * 100) / 100], unit = f === clock ? "seconds" : label === "Damage per second" ? "per second" : "count";
     x = Math.round(x); y = Math.round(y);
-    return { label, a: f(x), b: f(y), diff: x === y ? "Same" : (x > y ? "+" : "−") + f(Math.abs(x - y)), better: x === y ? 0 : ((Math.sign(x - y) * more) as 1 | -1) };
+    return { label, unit, raw, a: f(x), b: f(y), diff: x === y ? "Same" : (x > y ? "+" : "−") + f(Math.abs(x - y)), better: x === y ? 0 : ((Math.sign(x - y) * more) as 1 | -1) };
   };
   const sum = (l: number[]) => l.reduce((p, q) => p + q, 0);
   const rate = (r: Run) => sum(r.attempts.map((t) => sum(t.damage))) / Math.max(1, sum(r.attempts.map((t) => t.length)));

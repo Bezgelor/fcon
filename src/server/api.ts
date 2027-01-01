@@ -1,34 +1,137 @@
+import { sum, type Curves, type Over } from "../lib/curves.ts";
+import { parts } from "../lib/fight.ts";
 import { ahead } from "../lib/marks.ts";
-import { bests, roster, stats } from "../lib/stats.ts";
-import { together } from "../lib/sums.ts";
-import { compareTables } from "../lib/words.ts";
-import type { Curves } from "../lib/curves.ts";
-import type { Run } from "../lib/types.ts";
+import { bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
+import { single, together, WHICH, type Sum } from "../lib/sums.ts";
+import { GROUND, UNKNOWN, type Player, type Run } from "../lib/types.ts";
+import { clock, compareTables, groupSize, labels, outcome, plural, verdict, whole } from "../lib/words.ts";
 import type { Listed, Placed } from "./db.ts";
+import type { Line } from "./events.ts";
+import type { List } from "./guide.ts";
+import type { Now } from "./live.ts";
+import type { Note } from "./notes.ts";
 import { rankingAt, type Board, type Events, type Full, type Guild, type Of, type Person } from "./pages.ts";
 
-/** The same as the pages, as JSON. Addresses are full ones, so they can be followed from anywhere. */
+type Value = string | number | boolean | null | undefined;
+export type Row = Record<string, Value>;
+/** What every address answers with: a few words, a few facts, and lists that are tables (src/server/guide.ts says what's in them). */
+export interface Answer { summary: string; facts: Record<string, Value>; lists: Partial<Record<List, Row[]>> }
+const yes = (x: unknown) => (x ? true : undefined), round = (n: number, by = 100) => Math.round(n * by) / by, per = (n: number, seconds: number) => round(n / Math.max(1, seconds));
+const DOES: Record<Over, string> = { damage: "damage", healing: "healing", taken: "damage_taken" };
+
+/** The same as the pages, as data. Addresses are full ones, so they can be followed from anywhere. */
 export class Api {
   readonly base: URL;
   constructor(base: URL) { this.base = base; }
-  to = (kind: "runs" | "players" | "guilds", address: string) => ({ page: new URL(`/${kind.slice(0, -1)}/${address}`, this.base).href, api: new URL(`/api/v1/${kind}/${address}`, this.base).href });
-  private about(s: Full) { const r = s.run; return { ...this.to("runs", s.address), ...(s.sample ? { sample: true } : {}), public: s.public, live: !!r.live, realm: r.realm, project: r.project, version: r.version, place: r.place, difficulty: r.difficulty, started: new Date(r.startedAt).toISOString(), length: r.length, finished: r.finished }; }
-  brief(s: Full) { const r = s.run; return { ...this.about(s), players: r.players.length, attempts: r.attempts.length, bosses: r.attempts.filter((a) => a.won).length, deaths: r.deaths.length }; }
-  run(s: Full) { const { realm: _r, project: _p, version: _v, startedAt: _s, live: _l, ...rest } = s.run as Run; return { ...this.about(s), ...(s.run.live ? { events: this.to("runs", s.address).api + "/live" } : {}), ...rest, attempts: rest.attempts.map((a, i) => ({ ...a, graphs: `${this.to("runs", s.address).api}/graphs/${i + 1}` })) }; }
-  /** Times are in seconds from the start of the run, and the lists of numbers go from the pull on, one for each `step` seconds. */
-  graph(s: Full, n: number, x: Curves) {
-    const a = s.run.attempts[n], { players, ...rest } = x;
-    return { ...this.about(s), players: s.run.players, attempt: n + 1, boss: a.boss, won: a.won, left: a.left, ...rest, lines: players, boss_health: a.boss_health, deaths: s.run.deaths.filter((d) => d.attempt === n).map(({ attempt: _, ...d }) => d) };
+  private at = (p: string) => new URL(p, this.base).href;
+  to = (kind: "runs" | "players" | "guilds", address: string) => ({ page: this.at(`/${kind.slice(0, -1)}/${address}`), api: this.at(`/api/v1/${kind}/${address}`) });
+  private about(s: Full) { const r = s.run; return { ...this.to("runs", s.address), sample: yes(s.sample), public: s.public, live: !!r.live, realm: r.realm, project: r.project, version: r.version, place: r.place, difficulty: r.difficulty, started: new Date(r.startedAt).toISOString(), length_seconds: round(r.length), finished: r.finished }; }
+  private brief = (s: Full): Row => { const r = s.run; return { ...this.about(s), players: r.players.length, attempts: r.attempts.length, bosses_defeated: r.attempts.filter((a) => a.won).length, deaths: r.deaths.length }; };
+  private facts(s: Full) { return { ...this.about(s), missing: yes(s.run.missing), recorded: s.run.sends.join(", ") }; }
+  private line = (r: Run) => `${r.place}, ${r.difficulty}, ${groupSize(r.players.length).toLowerCase()}, ${clock(r.length)}${r.live ? " so far" : r.finished ? "" : ", not finished"}. ${verdict(r).join(" ")}`;
+  runs(l: Full[]): Answer { return { summary: l.length ? `${l.length} public ${plural(l.length, "run")}, the newest first.` : "No public runs yet.", facts: {}, lists: { runs: l.map(this.brief) } }; }
+
+  /* ---------- one run ---------- */
+  private who(r: Run) { const names = labels(r); return (i: number) => ({ player: i + 1, name: names[i] }); }
+  private players(r: Run, x: Sum): Row[] {
+    const who = this.who(r), does = parts(r);
+    return r.players.map((p, i) => ({ ...who(i), anonymous: yes(!p.name), class: p.cls, role: does[i]?.role, role_guessed: yes(does[i]?.guessed), guild: p.guild, ...this.did(r, x, i) }));
   }
-  totals(s: Full, { which, boss }: Of) { return { ...this.about(s), which, boss: boss ?? null, players: s.run.players, ...(together(s.run, which, boss) ?? { attempts: 0 }) }; }
-  player(p: Person) { const n = p.runs.find((r) => r.run.players[r.slot]?.name), me = n?.run.players[n.slot]; return { ...this.to("players", p.address), realm: p.realm, name: me?.name ?? null, class: me?.cls ?? null, guild: me?.guild ?? null, ...stats(p.seen), bosses_own: bests(p.seen), standings: p.standings.map(({ below, others, latest: _l, ...x }) => ({ ...x, others, ahead_of: ahead(below, others) ?? null })), runs: p.runs.map((r) => ({ ...this.brief(r), player: r.slot })) }; }
-  guild(g: Guild) { return { ...this.to("guilds", g.address), realm: g.realm, name: g.name, ...stats(g.runs.map((r) => ({ run: r.run, me: -1 }))), moments: undefined, bosses_own: bests(g.runs.map((r) => ({ run: r.run, me: -1 }))), members: g.name ? roster(g.runs.map((r) => r.run), g.name) : [], runs: g.runs.map((r) => this.brief(r)) }; }
-  events(x: Events) { return { ...this.about(x.run), players: x.run.run.players, recorded: !!x.found, events: x.found?.lines ?? [], ...(x.found?.next ? { next: new URL(`/api/v1/runs/${x.run.address}/events?${x.query}${x.query ? "&" : ""}at=${x.found.next}`, this.base).href } : {}) }; }
-  private board = (k: Listed | Board["same"], more = {}) => ({ page: new URL(rankingAt(k, more), this.base).href, api: new URL("/api/v1" + rankingAt(k, more), this.base).href });
-  rankings(l: Listed[]) { return { rankings: l.map((x) => ({ ...this.board(x), ...x, sample: x.sample || undefined })) }; }
-  ranking(b: Board) {
-    const clean = ({ address, started_at, ...x }: Placed) => ({ ...x, started: started_at, run: this.to("runs", address) });
-    return { ...this.board(b.same, { boss: b.boss, class: b.cls }), ...b.same, ...(b.sample ? { sample: true } : {}), versions: b.versions.map((x) => x.version), bosses: b.bosses, classes: b.classes, boss: b.boss ?? null, class: b.cls ?? null, groups: b.groups.map(clean), damage: b.damage.map(clean), healing: b.healing.map(clean) };
+  /** What isn't recorded is left out, because it isn't zero. */
+  private did(r: Run, x: Sum, i: number): Row {
+    const hits = r.sends.includes("hit"), heals = r.sends.includes("heal");
+    return { ...(hits ? { damage: x.damage[i], damage_per_second: per(x.damage[i], x.length) } : {}), ...(heals ? { healing: x.healing[i], healing_per_second: per(x.healing[i], x.length) } : {}), ...(hits ? { damage_taken: x.taken[i] } : {}), deaths: x.deaths[i] };
   }
-  compare(a: Full, b: Full) { return { a: this.brief(a), b: this.brief(b), tables: compareTables(a.run, b.run) }; }
+  private detail(r: Run, x: Sum, of: Row = {}): Partial<Record<List, Row[]>> {
+    const who = this.who(r), d = x.detail;
+    return {
+      abilities: (d?.did ?? []).map((u) => ({ ...of, ...who(u.player), ability: u.ability, does: u.heal ? "healing" : "damage", total: u.total, uses: u.n, critical: u.crits, multi_hits: u.multis, biggest: u.most, too_much: u.over, missed: u.missed })),
+      hits_taken: (d?.took ?? []).map((b) => ({ ...of, ...who(b.player), ability: b.ability, from: b.by, total: b.total, hits: b.n, critical: b.crits, multi_hits: b.multis, biggest: b.most, shielded: b.stopped, missed: b.missed })),
+      targets: (d?.to ?? []).map((t) => ({ ...of, ...who(t.player), does: t.heal ? "healing" : "damage", to: t.ally === undefined ? t.to : who(t.ally).name, on_boss: yes(t.boss), total: t.total, hits: t.n, too_much: t.over, shielded: t.heal ? undefined : t.stopped })),
+      interrupts: (d?.stops ?? []).map((y) => ({ ...of, ...who(y.player), ability: y.ability, from: y.of, times: y.n })),
+    };
+  }
+  private deaths(r: Run, address?: string, only?: number): Row[] {
+    const who = this.who(r);
+    return r.deaths.flatMap((d, i) => (only !== undefined && d.attempt !== only ? [] : [{ death: i + 1, at_seconds: round(d.t), attempt: d.attempt < 0 ? undefined : d.attempt + 1, boss: r.attempts[d.attempt]?.boss, ...who(d.player), cause: d.cause, from: d.by === UNKNOWN || d.by === GROUND ? undefined : d.by, ...(address ? { events: `${this.to("runs", address).api}/events?death=${i + 1}` } : {}) }]));
+  }
+  private bossHealth = (r: Run, only?: number): Row[] => r.attempts.flatMap((a, i) => (only !== undefined && i !== only ? [] : a.boss_health.map((h) => ({ attempt: i + 1, boss: a.boss, at_seconds: round(h.t), boss_health_percent: h.h }))));
+  private inside(r: Run, address?: string): Partial<Record<List, Row[]>> {
+    const who = this.who(r), sums = r.attempts.map((_, i) => single(r, i)), all = { attempts: sums.length, length: sum(sums.map((x) => x.length)), damage: [], healing: [], taken: [], deaths: [] } as Sum, api = address && this.to("runs", address).api, each = (f: (x: Sum) => number[]) => r.players.map((_, p) => sum(sums.map((x) => f(x)[p])));
+    Object.assign(all, { damage: each((x) => x.damage), healing: each((x) => x.healing), taken: each((x) => x.taken), deaths: r.players.map((_, p) => r.deaths.filter((d) => d.player === p).length) });
+    const details = sums.map((x, i) => this.detail(r, x, { attempt: i + 1, boss: r.attempts[i].boss })), join = (k: List) => details.flatMap((d) => d[k] ?? []);
+    return {
+      players: this.players(r, all),
+      attempts: r.attempts.map((a, i) => ({ attempt: i + 1, boss: a.boss, try: a.no, result: a.won ? "defeated" : a.going ? "fighting" : a.reset ? "reset" : "failed", boss_left_percent: a.left ?? undefined, start_seconds: round(a.start), length_seconds: round(a.length), deaths: sum(sums[i].deaths), ...(api ? { graphs: `${api}/graphs/${i + 1}`, events: `${api}/events?attempt=${i + 1}` } : {}) })),
+      attempt_players: sums.flatMap((x, i) => r.players.map((_, p) => ({ attempt: i + 1, boss: r.attempts[i].boss, ...who(p), ...this.did(r, x, p) }))),
+      abilities: join("abilities"), hits_taken: join("hits_taken"), targets: join("targets"), interrupts: join("interrupts"),
+      deaths: this.deaths(r, address),
+      loot: r.attempts.flatMap((a, i) => (a.loot ?? []).flatMap((d): Row[] => { const drop = { attempt: i + 1, boss: d.boss, at_seconds: round(d.t), item: d.item, item_name: d.name, count: d.count }, left = d.count - sum(d.awards.map((w) => w.count)); return [...d.awards.map((w) => ({ ...drop, ...who(w.player), received: w.count })), ...(left ? [drop] : [])]; })),
+      health: r.health.map((h) => ({ at_seconds: round(h.t), health_percent: round(h.h) })), boss_health: this.bossHealth(r),
+    };
+  }
+  run(s: Full): Answer { return { summary: this.line(s.run), facts: this.facts(s), lists: this.inside(s.run, s.address) }; }
+  now(n: Now): Answer {
+    const { players, attempts, attempt_players, deaths, health, boss_health } = this.inside(n.run);
+    return { summary: `${n.kind === "live" ? "Happening now" : n.kind === "replay" ? `A run from ${n.when}, played again` : "A made-up run"}: ${this.line(n.run)}`, facts: { kind: n.kind, ...(n.address ? this.to("runs", n.address) : {}), when: n.when || undefined, at_seconds: round(n.at), place: n.run.place, difficulty: n.run.difficulty, length_seconds: round(n.run.length) }, lists: { players, attempts, attempt_players, deaths, health, boss_health } };
+  }
+  totals(s: Full, { which, boss }: Of): Answer {
+    const r = s.run, x = together(r, which, boss);
+    return { summary: `${x?.attempts ?? 0} ${which === "all" ? "" : WHICH[which].toLowerCase() + " "}${plural(x?.attempts ?? 0, "attempt")}${boss ? ` at ${boss}` : ""} added up, ${clock(x?.length ?? 0)} of fighting.`, facts: { ...this.facts(s), which, boss, attempts: x?.attempts ?? 0, length_seconds: round(x?.length ?? 0) }, lists: { players: x ? this.players(r, x) : [], ...this.detail(r, x ?? ({} as Sum)) } };
+  }
+  graph(s: Full, n: number, x: Curves): Answer {
+    const r = s.run, a = r.attempts[n], who = this.who(r), when = (i: number) => round(i * x.step);
+    return { summary: `${a.boss}, attempt ${a.no}: ${outcome(a)}, ${clock(a.length)}, in steps of ${x.step} ${plural(x.step, "second")}.${x.players.length < r.players.length ? " Only the eight with the most damage and four more with the most healing are in it." : ""}`, facts: { ...this.facts(s), attempt: n + 1, boss: a.boss, start_seconds: round(x.start), length_seconds: round(x.length), step_seconds: x.step }, lists: {
+      steps: x.everyone.damage.flatMap((_, i) => x.players.map((p) => ({ attempt_seconds: when(i), ...who(p.player), damage: p.damage[i], healing: p.healing[i], damage_taken: p.taken[i] }))),
+      ability_steps: x.abilities.flatMap((c) => c.n.flatMap((n, i) => (n ? [{ attempt_seconds: when(c.from + i), ...who(c.player), ability: c.ability, does: DOES[c.kind], from: c.by, amount: n }] : []))),
+      boss_health: this.bossHealth(r, n), deaths: this.deaths(r, s.address, n),
+    } };
+  }
+  event = (l: Line): Row => ({ at_seconds: l.t, kind: l.kind, from: l.by === UNKNOWN ? undefined : l.by, ability: l.ability === UNKNOWN ? undefined : l.ability, to: l.to, amount: l.n, critical: yes(l.marks.includes("critical")), multi_hit: yes(l.marks.includes("multi-hit")), over_time: yes(l.marks.includes("over time")), shielded: l.stopped, too_much: l.over, why: l.why, health_before_percent: l.health });
+  events(x: Events): Answer {
+    const l = x.found?.lines ?? [], r = x.run.run, a = x.attempt === undefined ? undefined : r.attempts[x.attempt], d = x.death === undefined ? undefined : r.deaths[x.death];
+    return { summary: x.found ? `${l.length} ${plural(l.length, "event")}${d ? ` in the ten seconds before a death at ${clock(d.t)}` : a ? ` in attempt ${x.attempt! + 1}, ${a.boss}` : ""}${x.found.next ? ", and there are more: follow `next`" : ""}.` : "The recording of this run is gone. Its results are still there.", facts: { ...this.facts(x.run), recording_kept: !!x.found, next: x.found?.next && this.at(`/api/v1/runs/${x.run.address}/events?${x.query}${x.query ? "&" : ""}at=${x.found.next}`) }, lists: { events: l.map(this.event) } };
+  }
+  compare(a: Full, b?: Full): Answer {
+    const numbers = b ? compareTables(a.run, b.run).flatMap((t, i) => t.rows.map((x): Row => ({ boss: i ? t.title : undefined, what: x.label, unit: x.unit, first: x.raw[0], second: x.raw[1], difference: round(x.raw[0] - x.raw[1]), better: x.better ? (x.better > 0 ? "first" : "second") : "same" }))) : [];
+    return { summary: b ? `Two runs of ${a.run.place}: ${clock(a.run.length)} and ${clock(b.run.length)}.` : "There's no other public run to set beside this one yet.", facts: {}, lists: { runs: [a, ...(b ? [b] : [])].map(this.brief), numbers } };
+  }
+
+  /* ---------- players, guilds, and rankings ---------- */
+  private own = (seen: Seen[]): Row[] => bests(seen).map((b) => ({ boss: b.boss, place: b.place, difficulty: b.difficulty, players: b.players, tries: b.tries, won: b.won, fastest_seconds: b.fastest === undefined ? undefined : round(b.fastest), best_damage_per_second: b.damage && round(b.damage.best), usual_damage_per_second: b.damage && round(b.damage.usual), best_healing_per_second: b.healing && round(b.healing.best), usual_healing_per_second: b.healing && round(b.healing.usual) }));
+  private counted = (s: Stats) => ({ runs_finished: s.finished, hours: round(s.hours), bosses_defeated: s.bosses, deaths: s.deaths });
+  private both = (s: Stats): Partial<Record<List, Row[]>> => ({ records: s.records.map((r) => ({ ...r })), killers: s.killers.map((k) => ({ from: k.by, times: k.n })) });
+  private sayStats = (s: Stats) => `${s.runs} ${plural(s.runs, "run")}, ${s.finished} finished, ${s.bosses} ${plural(s.bosses, "boss", "bosses")} down, ${s.deaths} ${plural(s.deaths, "death")}.`;
+  player(p: Person): Answer {
+    const n = p.runs.find((r) => r.run.players[r.slot]?.name), me = n?.run.players[n.slot], s = stats(p.seen);
+    return { summary: `${me?.name ?? "A player"}${me ? `, ${me.cls}` : ""}, on ${p.realm}: ${this.sayStats(s)}`, facts: { ...this.to("players", p.address), realm: p.realm, name: me?.name, class: me?.cls, guild: me?.guild, ...this.counted(s) }, lists: { runs: p.runs.map((r) => ({ ...this.brief(r), player: r.slot + 1 })), bosses: this.own(p.seen), standings: p.standings.map((x) => ({ boss: x.boss, place: x.place, difficulty: x.difficulty, players: x.players, version: x.version, class: x.cls, does: x.kind, per_second: round(x.value), others: x.others, ahead_of_percent: ahead(x.below, x.others) })), ...this.both(s) } };
+  }
+  guild(g: Guild): Answer {
+    const seen = g.runs.map((r) => ({ run: r.run, me: -1 })), s = stats(seen);
+    return { summary: `${g.name ?? "A guild"}, on ${g.realm}: ${this.sayStats(s)}`, facts: { ...this.to("guilds", g.address), realm: g.realm, name: g.name ?? undefined, ...this.counted(s) }, lists: { runs: g.runs.map(this.brief), bosses: this.own(seen), roster: g.name ? roster(g.runs.map((r) => r.run), g.name).map((m) => ({ name: m.name, class: m.cls, runs: m.runs })) : [], ...this.both(s) } };
+  }
+  private board = (k: Listed | Board["same"], more = {}) => ({ page: this.at(rankingAt(k, more)), api: this.at("/api/v1" + rankingAt(k, more)) });
+  rankings(l: Listed[]): Answer { return { summary: l.length ? `${l.length} ${plural(l.length, "ranking")}. Each place, difficulty, group size, server, and version has its own.` : "Nothing is ranked yet.", facts: {}, lists: { rankings: l.map((x) => ({ ...this.board(x), sample: yes(x.sample), realm: x.realm, version: x.version, place: x.place, difficulty: x.difficulty, players: x.players, runs: x.runs, started: new Date(x.latest).toISOString() })) } }; }
+  ranking(b: Board): Answer {
+    const from = (x: Placed) => ({ started: new Date(x.started_at).toISOString(), run: this.to("runs", x.address).page }), who = (l: Player[]) => labels({ players: l } as Run).join(", "), best = (does: string, l: Board["damage"]): Row[] => l.map((x) => ({ does, boss: x.boss, rank: x.place, of: x.of, per_second: round(x.value), name: x.player.name ?? x.player.cls, class: x.player.cls, role: x.player.role, guild: x.player.guild, ...from(x) }));
+    return { summary: `The best of ${whole(b.versions.find((x) => x.version === b.same.version)?.runs ?? 0)} public runs of ${b.same.place}, ${b.same.difficulty}, ${groupSize(b.same.players).toLowerCase()}, on ${b.same.realm} ${b.same.version}. Everyone appears once, with their best.`, facts: { ...this.board(b.same, { boss: b.boss, class: b.cls }), sample: yes(b.sample), ...b.same, boss: b.boss, class: b.cls, bosses: b.bosses.join("; "), classes: b.classes.join("; ") }, lists: {
+      groups: b.groups.map((g) => ({ kind: { run: "fastest run", deaths: "fewest deaths", kill: "fastest kill" }[g.kind], boss: g.boss || undefined, rank: g.place, of: g.of, ...(g.kind === "deaths" ? { deaths: g.value } : { seconds: round(g.value) }), guild: g.guild ?? undefined, members: who(g.players), ...from(g) })),
+      best_players: [...best("damage", b.damage), ...best("healing", b.healing)],
+    } };
+  }
+  notes(l: Note[], version: string): Answer { return { summary: `FCON ${version}: ${l[0]?.heading ?? ""}`, facts: { version }, lists: { notes: l.map((n) => ({ ...n, changes: n.changes.join(" ") })) } }; }
+}
+
+/* ---------- how it's written down ---------- */
+export const json = (a: Answer, guide: string) => ({ guide, summary: a.summary, ...a.facts, ...a.lists });
+/** A text that a spreadsheet would take for a formula stays a text. */
+const cell = (v: Value): string => { if (v === undefined || v === null) return ""; const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? "'" + v : String(v); return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
+export const csvLine = (fields: string[], r: Row): string => fields.map((f) => cell(r[f])).join(",") + "\r\n";
+/** Only the columns that have something. */
+export function csv(fields: string[], rows: Row[], all = true): string { const l = all ? fields : fields.filter((f) => rows.some((r) => r[f] !== undefined)); return l.join(",") + "\r\n" + rows.map((r) => csvLine(l, r)).join(""); }
+/** Everything to read or paste. Long lists of measurements are only named. */
+const MOST = 400;
+export function text(a: Answer, guide: string, self: string, fields: (l: List) => string[]): string {
+  const lists = Object.entries(a.lists) as [List, Row[]][], ask = (l: string) => self + (self.includes("?") ? "&" : "?") + `format=csv&list=${l}`;
+  return `${a.summary}\n\n${Object.entries(a.facts).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join("\n")}\nguide: ${guide}\n${lists.filter(([, l]) => l.length).map(([k, l]) => `\n## ${k}\n${l.length > MOST ? `${l.length} rows: ${ask(k)}\n` : csv(fields(k), l, false).replaceAll("\r\n", "\n")}`).join("")}`;
 }

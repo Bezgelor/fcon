@@ -19,8 +19,8 @@ const MOST = 60_000, AT_ONCE = 20;
 const BEFORE = 3;
 
 /** Reads a part of a run's recording. Batch by batch, so a long fight of two hundred players never sits in memory as a whole. */
-export async function events(db: Store, id: string, run: Run, words: Words, ask: Ask): Promise<Found> {
-  const names = labels(run), lines: Line[] = [], health = new Map<string, number>(), [batch, index] = place(ask.at);
+export async function events(db: Store, id: string, run: Run, words: Words, ask: Ask, size = PAGE, health = new Map<string, number>()): Promise<Found> {
+  const names = labels(run), lines: Line[] = [], [batch, index] = place(ask.at);
   const name = (x?: string) => (x === undefined ? UNKNOWN : x in words.slots ? names[words.slots[x]] : words.units[x] ?? UNKNOWN), slot = (x?: string) => (x === undefined ? undefined : words.slots[x]);
   let read = 0, searched = ask.from;
   for (let from = batch; ; ) {
@@ -32,7 +32,7 @@ export async function events(db: Store, id: string, run: Run, words: Words, ask:
         const e = JSON.parse(all[i]) as Event, t = e.t / 1000;
         if (t > ask.until) return { lines, searched: ask.until };
         if (e.e === "health") { for (const [k, h] of Object.entries(e.of as Record<string, number>)) health.set(k, h); continue; }
-        if (lines.length >= PAGE || read >= MOST) return { lines, next: `${n}-${i}`, searched };
+        if (lines.length >= size || read >= MOST) return { lines, next: `${n}-${i}`, searched };
         read++; searched = Math.max(searched, t);
         if (t < ask.from) continue;
         const l = line(e, t, slot, name, words);
@@ -46,6 +46,11 @@ export async function events(db: Store, id: string, run: Run, words: Words, ask:
     if (some.length < AT_ONCE) return { lines, searched: ask.until };
     from = some[some.length - 1].n + 1;
   }
+}
+/** All of it, a good part at a time. */
+export async function* every(db: Store, id: string, run: Run, words: Words): AsyncGenerator<Line[]> {
+  const health = new Map<string, number>(), until = run.length;
+  for (let at: string | undefined, first = true; first || at; first = false) { const f = await events(db, id, run, words, { from: 0, until, at }, 5000, health); yield f.lines; at = f.next; }
 }
 /** "12-340" is line 340 of batch 12. */
 const place = (at = "0-0"): [number, number] => { const m = /^(\d{1,8})-(\d{1,8})$/.exec(at); return m ? [Number(m[1]), Number(m[2])] : [0, 0]; };

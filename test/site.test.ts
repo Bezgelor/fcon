@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import pg from "pg";
 import type { Event } from "../src/lib/build.ts";
 import { makeApp } from "../src/server/app.ts";
+import { addressOf as guideFor, ADDRESSES, FIELDS, LISTS } from "../src/server/guide.ts";
 import { readConfig } from "../src/server/config.ts";
 import { Store } from "../src/server/db.ts";
 import { AFTER } from "../src/lib/fight.ts";
@@ -48,6 +49,8 @@ after(async () => { if (!admin) return; for (const g of [alpha, beta]) { g.http.
 /** A restart closes the connections that were kept open, so one more try is fair. */
 const reach = (u: string | URL, o?: RequestInit) => fetch(u, o).catch(() => fetch(u, o));
 const get = (p: string) => reach(new URL(p, base)), text = async (p: string) => { const r = await get(p); assert.equal(r.status, 200, p); return r.text(); }, json = async (p: string): Promise<any> => JSON.parse(await text(p));
+/** A run as FCON has it inside, the way its own pages use it. */
+const inner = async (address: string) => (await live.full((await db.at(address))!)).run;
 /** Where a game server's own site links to: made from the id in its feed. */
 const at = (kind: "player" | "guild" | "run", id: string) => ({ page: `${base}/${kind}/${id}`, api: `${base}/api/v1/${kind}s/${id}` });
 /** One batch through the feed. The answer is the run's row, as FCON has it now. */
@@ -91,9 +94,9 @@ test("a run comes in, survives a restart, and ends", { skip }, async () => {
   await db.setPlace((await source(alpha)).id, 0); await said(() => read()); assert.deepEqual(await json(api), before);
   assert.equal((await batch(id, 2, p[2])).next, 4);
   for (const i of [4, 5, 6, 7, 8]) assert.equal((await batch(id, i, p[i])).next, i + 1);
-  const done = await json(api); assert.equal(done.live, false); assert.equal(done.finished, true); assert.equal(done.attempts.length, 5); assert.ok(done.attempts[0].detail.did.length > 5);
+  const done = await json(api); assert.equal(done.live, false); assert.equal(done.finished, true); assert.equal(done.attempts.length, 5); assert.ok(done.abilities.filter((u: any) => u.attempt === 1).length > 5);
   assert.equal((await batch(id, 9, [{ t: 9e6, e: "beat" }])).next, 9); assert.deepEqual(await json(api), done);
-  assert.deepEqual(Object.keys(done).sort(), ["api", "attempts", "deaths", "difficulty", "finished", "health", "length", "live", "page", "place", "players", "project", "public", "realm", "sends", "started", "version"], "nothing of ours gets out");
+  assert.deepEqual(Object.keys(done).sort(), ["abilities", "api", "attempt_players", "attempts", "boss_health", "deaths", "difficulty", "finished", "guide", "health", "hits_taken", "interrupts", "length_seconds", "live", "loot", "page", "place", "players", "project", "public", "realm", "recorded", "started", "summary", "targets", "version"], "nothing of ours gets out");
   // Private: nowhere but at its address, and the page doesn't lead to its players.
   const html = await text(page); assert.match(html, /This run is private/); assert.match(html, /Huck Ironside/); assert.doesNotMatch(html, /\/p\/|\/g\/|sample-huck/); assert.doesNotMatch(JSON.stringify(done), /\/players\/|\/guilds\/|sample-|"who"/);
   const { address } = row; assert.ok(!(await text("/")).includes(address)); assert.ok(!(await text("/api/v1/runs")).includes(address));
@@ -105,7 +108,7 @@ test("a run comes in, survives a restart, and ends", { skip }, async () => {
 test("a broken batch, a missing one, or silence ends the run at its last good moment", { skip }, async () => {
   const p = parts(hide(old(1)), 6), id = randomUUID(), row = await batch(id, 0, p[0]), api = `/api/v1/runs/${row.address}`; await batch(id, 1, p[1]);
   const good = await json(api); assert.match(await said(() => batch(id, 2, [p[2][0], { t: 1, e: "beat" }])), /batch 2: Event 2: The clock runs backward/);
-  const cut = await json(api); assert.equal(cut.live, false); assert.equal(cut.missing, true); assert.equal(cut.length, good.length); await batch(id, 2, p[2]); assert.deepEqual(await json(api), cut);
+  const cut = await json(api); assert.equal(cut.live, false); assert.equal(cut.missing, true); assert.equal(cut.length_seconds, good.length_seconds); await batch(id, 2, p[2]); assert.deepEqual(await json(api), cut);
   const hole = randomUUID(), h = await batch(hole, 0, p[0]); assert.match(await said(() => batch(hole, 2, p[2])), /Batch 1 is missing/); assert.equal((await json(`/api/v1/runs/${h.address}`)).missing, true);
   const quiet = randomUUID(), q = await batch(quiet, 0, p[0]), going = async () => (await json(`/api/v1/runs/${q.address}`)).live, silent = (minutes: number) => db.pool.query("UPDATE runs SET last_at = now() - make_interval(mins => $2) WHERE key = $1", [quiet, minutes]);
   await live.sweep(); assert.equal(await going(), true);
@@ -148,7 +151,7 @@ test("watching a run", { skip }, async () => {
 });
 
 test("a fight blow by blow: as it happens, and later", { skip }, async () => {
-  const id = randomUUID(), l = hide(old(0)), cut = (i: number) => l.findIndex((e) => e.e === "over" && e.fight === i) + 1, mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, p = [l.slice(0, mid), l.slice(mid, cut(2)), l.slice(cut(2))], api = `/api/v1/runs/${id}/fights`;
+  const id = randomUUID(), l = hide(old(0)), cut = (i: number) => l.findIndex((e) => e.e === "over" && e.fight === i) + 1, mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, p = [l.slice(0, mid), l.slice(mid, cut(2)), l.slice(cut(2))], api = `/page/runs/${id}/fights`;
   await batch(id, 0, p[0]); assert.equal((await get(`${api}/2`)).status, 404, "still going on"); const first = await json(`${api}/1`); assert.equal(first.attempt, 0); assert.deepEqual(first.cast, [0, 1, 2, 3, 4]);
   await stop(); await start();
   const res = await reach(`${base}/api/v1/runs/${id}/live`), reader = res.body!.pipeThrough(new TextDecoderStream()).getReader(); let got = "";
@@ -157,7 +160,7 @@ test("a fight blow by blow: as it happens, and later", { skip }, async () => {
   const later = await json(`${api}/2`); assert.deepEqual(told.slice(0, 2).flatMap((x) => x.beats), later.beats, "the same, also for somebody who came after a restart"); assert.deepEqual(await json(`${api}/2`), later);
   const plain = await reach(`${base}${api}/2`, { headers: { "accept-encoding": "identity" } }); assert.equal(plain.headers.get("content-encoding"), null); assert.deepEqual(await plain.json(), later);
   for (const x of ["0", "9", "x", "-1", "1.5"]) assert.equal((await get(`${api}/${x}`)).status, 404, x); assert.doesNotMatch(JSON.stringify(later), /sample-/);
-  const page = await text(`/run/${id}?attempt=2`); assert.match(page, /data-watch="\/api\/v1\/runs\/[\w-]+\/fights\/2"/); assert.match(page, /aria-label="Healer"/);
+  const page = await text(`/run/${id}?attempt=2`); assert.match(page, /data-watch="\/page\/runs\/[\w-]+\/fights\/2"/); assert.match(page, /aria-label="Healer"/);
   await db.pool.query("DELETE FROM batches b USING runs r WHERE r.id = b.run_id AND r.key = $1", [id]); await stop(); await start(); assert.equal((await get(`${api}/2`)).status, 404, "the recording is gone");
 });
 
@@ -167,7 +170,7 @@ test("players and guilds have their own pages", { skip }, async () => {
   const elsewhere = await db.person((await source(beta)).id, "sample-huck-ironside"); assert.match(elsewhere.address, /^[0-9a-f]{32}$/); assert.deepEqual(await db.person((await source(beta)).id, "sample-huck-ironside"), elsewhere, "always the same address"); assert.match(await text(`/player/${elsewhere.address}`), /No runs yet/);
   const nobody = await get("/player/" + randomUUID()); assert.equal(nobody.status, 404); assert.match(await nobody.text(), /fills in with the first run/);
   const p = await json(new URL(player.api).pathname), g = await json(new URL(guild.api).pathname);
-  assert.equal(p.name, "Huck Ironside"); assert.ok(p.runs.length >= 3); assert.ok(p.deaths > 0); assert.equal(g.name, "Paper Tigers"); assert.equal(g.members.length, 5);
+  assert.equal(p.name, "Huck Ironside"); assert.ok(p.runs.length >= 3); assert.ok(p.deaths > 0); assert.equal(g.name, "Paper Tigers"); assert.equal(g.roster.length, 5);
   assert.match(await text(new URL(player.page).pathname), /Compare the last two/); assert.match(await text(new URL(guild.page).pathname), /Marla Finch/); assert.doesNotMatch(await text(new URL(guild.page).pathname), new RegExp(new URL(player.page).pathname));
   // Exactly half isn't more than half.
   const half = hide(old(0)).map((e) => (e.e === "player" && Number(e.id.slice(1)) > 2 ? { t: 0, e: "player", id: e.id, class: e.class } : e)); await batch(randomUUID(), 0, half);
@@ -211,21 +214,21 @@ test("the front page only replays recent public copies, from the first pull", { 
   for (const stream of [quick(0), renamedCopy(0), renamedCopy(20)]) {
     const run = randomUUID(); await batch(run, 0, stream, beta); beta.feed.add({ run, public: true }); await read(beta);
   }
-  assert.equal((await json("/api/v1/now")).kind, "sample"); const made = await json("/api/v1/now/selection"), film = await json(`/api/v1/now/fights/1?playing=${made.playing}`); assert.ok(film.beats.length > 100); assert.equal((await get("/api/v1/now/fights/1?playing=1")).status, 404); assert.match(await text("/"), /Sample.*made-up run/);
+  assert.equal((await json("/api/v1/now")).kind, "sample"); const made = await json("/page/now"), film = await json(`/page/now/fights/1?playing=${made.playing}`); assert.ok(film.beats.length > 100); assert.equal((await get("/page/now/fights/1?playing=1")).status, 404); assert.match(await text("/"), /Sample.*made-up run/);
   const run = randomUUID(), row = await batch(run, 0, renamedCopy(2), beta);
   beta.feed.add({ run, public: true }); await read(beta);
   const now = await json("/api/v1/now");
   assert.equal(now.kind, "replay"); assert.equal(now.when, "2 days ago");
-  assert.ok(Math.abs(now.at - now.run.attempts[0].start) < 2);
-  assert.equal(now.page, `${base}/run/${row.address}`); assert.equal(now.run.players[0].name, "Baker p1");
+  assert.ok(Math.abs(now.at_seconds - now.attempts[0].start_seconds) < 2);
+  assert.equal(now.page, `${base}/run/${row.address}`); assert.equal(now.players[0].name, "Baker p1");
   const page = await text("/");
   assert.match(page, /Replay · 2 days ago/);
   assert.doesNotMatch(page, /Every player and number here is made up/);
-  const selection = await json("/api/v1/now/selection");
+  const selection = await json("/page/now");
   assert.deepEqual(selection, { kind: "replay", address: run, playing: (await live.now()).playing });
   assert.ok(page.includes(`data-playing="${selection.playing}"`));
   beta.feed.add({ run, public: false }); await read(beta);
-  assert.equal((await json("/api/v1/now/selection")).kind, "sample");
+  assert.equal((await json("/page/now")).kind, "sample");
   assert.equal((await json(`/api/v1/runs/${row.address}`)).public, false);
 });
 
@@ -273,7 +276,7 @@ test("the front page keeps a fight to its outcome and drops an unlisted run", { 
   await batch(first, 2, events.slice(pull + 1, over + 1));
   // The outcome stays for a moment, then it's the other fight's turn.
   assert.equal((await live.now()).address, first); elapsed += AFTER * 1000;
-  assert.deepEqual(await json("/api/v1/now/selection"), { kind: "live", address: next, playing: "" });
+  assert.deepEqual(await json("/page/now"), { kind: "live", address: next, playing: "" });
   assert.match(await text("/"), /data-live/);
   alpha.feed.add({ run: next, public: false }); await read();
   // The first group walks on. That's nothing to watch, so a copy plays until the next fight.
@@ -291,16 +294,16 @@ const ranked = async (i: number, o: { as?: string; who?: boolean; public?: boole
 test("rankings: public runs only, like with like, and everyone once with their best", { skip }, async () => {
   assert.equal((await get(board())).status, 404);
   const slow = await ranked(1); let b = await json(board());
-  const of = (kind: string, x = b) => x.groups.filter((g: any) => g.kind === kind).map((g: any) => g.run.page.split("/").at(-1));
-  assert.deepEqual(of("run"), [slow]); assert.deepEqual(b.bosses, ["Blade-Wind the Invoker", "Aethros", "Stormtalon"]); assert.equal(b.boss, "Stormtalon"); assert.equal(b.damage.length, 5);
-  const fast = await ranked(0); b = await json(board()); assert.deepEqual(of("run"), [fast], "the same people once, with their best"); assert.equal(b.groups.find((g: any) => g.kind === "run").value, MADE[0].length); assert.equal(b.groups[0].guild, "Paper Tigers");
+  const KIND: Record<string, string> = { run: "fastest run", kill: "fastest kill" }, of = (kind: string, x = b) => x.groups.filter((g: any) => g.kind === KIND[kind]).map((g: any) => g.run.split("/").at(-1));
+  assert.deepEqual(of("run"), [slow]); assert.equal(b.bosses, "Blade-Wind the Invoker; Aethros; Stormtalon"); assert.equal(b.boss, "Stormtalon"); assert.equal(b.best_players.filter((x: any) => x.does === "damage").length, 5);
+  const fast = await ranked(0); b = await json(board()); assert.deepEqual(of("run"), [fast], "the same people once, with their best"); assert.equal(b.groups.find((g: any) => g.kind === "fastest run").seconds, MADE[0].length); assert.equal(b.groups[0].guild, "Paper Tigers");
   const other = await ranked(1, { as: "-b" }), nobody = await ranked(2, { who: false }); b = await json(board());
-  assert.deepEqual(of("run"), [fast, nobody, other]); assert.deepEqual(b.groups.filter((g: any) => g.kind === "run").map((g: any) => g.place), [1, 2, 3]);
+  assert.deepEqual(of("run"), [fast, nobody, other]); assert.deepEqual(b.groups.filter((g: any) => g.kind === "fastest run").map((g: any) => g.rank), [1, 2, 3]);
   // Nobody's id, and nothing that leads to a player's page.
   for (const x of [JSON.stringify(b), await text(board().slice(7)), await text("/rankings"), await text("/api/v1/rankings")]) assert.doesNotMatch(x, /sample-huck|person_id|\/player\/|undefined|NaN|\[object/);
   // The damage is the one from the run, for each second of the fight.
-  const run = await json(`/api/v1/runs/${fast}`), won = run.attempts.at(-1), m = (await json(board({ class: "Spellslinger" }))).damage; assert.equal(won.won, true); assert.equal(m.length, 3); assert.ok(m.every((x: any, i: number) => x.player.cls === "Spellslinger" && (!i || x.value <= m[i - 1].value)));
-  assert.ok(Math.abs(m.find((x: any) => x.run.page.endsWith(fast) || x.run.page.endsWith(slow)).value - Math.max(won.damage[2] / won.length, (await json(`/api/v1/runs/${slow}`)).attempts.at(-1).damage[2] / MADE[1].fights.at(-1)!.for)) < 1e-6);
+  const won = (await inner(fast)).attempts.at(-1)!, m = (await json(board({ class: "Spellslinger" }))).best_players.filter((x: any) => x.does === "damage"); assert.equal(won.won, true); assert.equal(m.length, 3); assert.ok(m.every((x: any, i: number) => x.class === "Spellslinger" && (!i || x.per_second <= m[i - 1].per_second)));
+  assert.ok(Math.abs(m.find((x: any) => x.run.endsWith(fast) || x.run.endsWith(slow)).per_second - Math.max(won.damage[2] / won.length, (await inner(slow)).attempts.at(-1)!.damage[2] / MADE[1].fights.at(-1)!.for)) <= 0.005);
   // Left out: private, a copy, a crowd, something missing, not finished.
   const none = [await ranked(0, { as: "-c", public: false }), await ranked(0, { as: "-d", change: (e) => (e.e === "run" ? { ...e, replay: true } : e) }), await ranked(0, { as: "-e", change: (e) => (e.e === "run" ? { ...e, kind: "world_boss" } : e) }), await ranked(0, { as: "-f", change: (e) => (e.e === "health" && e.t === 2000 ? { t: 2000, e: "gap" } : e) })];
   const now = JSON.stringify(await json(board())); for (const id of none) assert.ok(!now.includes(id)); const part = await ranked(0, { as: "-g", change: (e) => (e.e === "end" ? { ...e, finished: false } : e) }); b = await json(board()); assert.ok(!of("run").includes(part)); assert.ok(of("kill").includes(part), "a won fight counts in a run that wasn't finished");
@@ -310,10 +313,10 @@ test("rankings: public runs only, like with like, and everyone once with their b
 });
 
 test("a player's own bests, and how far ahead of the others", { skip }, async () => {
-  const who = "sample-dex-calloway", mine = async () => json(`/api/v1/players/${(await db.person((await source(beta)).id, who)).address}`), on = (p: any) => p.standings.find((x: any) => x.version === "9.9" && x.boss === "Stormtalon" && x.kind === "damage");
-  let p = await mine(); const own = p.bosses_own.find((b: any) => b.boss === "Stormtalon" && b.place === "Ranked Place"); assert.equal(own.won, 2); assert.equal(own.tries, 4); assert.equal(own.fastest, 289); assert.ok(own.damage.best > own.damage.usual);
-  assert.equal(on(p).ahead_of, null, "too few others"); for (const as of ["-h", "-i", "-j"]) await ranked(0, { as, change: (e) => (e.e === "hit" && e.from === "p3" ? { ...e, n: Math.round(e.n / 10) } : e) });
-  p = await mine(); assert.ok(on(p).others >= 5); assert.ok(on(p).ahead_of >= 50); const page = await text(new URL(p.page).pathname); assert.match(page, /Your own bests/); assert.match(page, /ahead of \d+% of \d+ other Spellslingers/); assert.match(await text("/guild/sample-paper-tigers"), /Boss by boss/);
+  const who = "sample-dex-calloway", mine = async () => json(`/api/v1/players/${(await db.person((await source(beta)).id, who)).address}`), on = (p: any) => p.standings.find((x: any) => x.version === "9.9" && x.boss === "Stormtalon" && x.does === "damage");
+  let p = await mine(); const own = p.bosses.find((b: any) => b.boss === "Stormtalon" && b.place === "Ranked Place"); assert.equal(own.won, 2); assert.equal(own.tries, 4); assert.equal(own.fastest_seconds, 289); assert.ok(own.best_damage_per_second > own.usual_damage_per_second);
+  assert.equal(on(p).ahead_of_percent, undefined, "too few others"); for (const as of ["-h", "-i", "-j"]) await ranked(0, { as, change: (e) => (e.e === "hit" && e.from === "p3" ? { ...e, n: Math.round(e.n / 10) } : e) });
+  p = await mine(); assert.ok(on(p).others >= 5); assert.ok(on(p).ahead_of_percent >= 50); const page = await text(new URL(p.page).pathname); assert.match(page, /Your own bests/); assert.match(page, /ahead of \d+% of \d+ other Spellslingers/); assert.match(await text("/guild/sample-paper-tigers"), /Boss by boss/);
 });
 
 test("older runs are ranked and worked out again after an update", { skip }, async () => {
@@ -322,7 +325,7 @@ test("older runs are ranked and worked out again after an update", { skip }, asy
   const forget = async () => { await all("DELETE FROM marks WHERE run_id = $1"); await all("UPDATE runs SET marked = 0, words = NULL, team = NULL WHERE id = $1"); await all("UPDATE batches SET t0 = NULL, t1 = NULL WHERE run_id = $1"); };
   await forget(); await all("UPDATE runs SET run = jsonb_set(run, '{attempts,0,detail}', '{\"did\":[],\"took\":[]}') WHERE id = $1"); await live.catchUp(); assert.deepEqual(await json(api), want); assert.deepEqual(await all(marks), was); assert.ok((await json(api + "/events?attempt=1")).events.length);
   // The recording is gone after a while. The results stay, and can still be ranked.
-  await forget(); await all("DELETE FROM batches WHERE run_id = $1"); await live.catchUp(); assert.deepEqual(await json(api), want); assert.deepEqual(await all(marks), was); assert.equal((await json(api + "/events")).recorded, false); assert.match(await text(`/run/${id}/events`), /recording behind this run is gone/); assert.equal((await db.unmarked()).length, 0);
+  await forget(); await all("DELETE FROM batches WHERE run_id = $1"); await live.catchUp(); assert.deepEqual(await json(api), want); assert.deepEqual(await all(marks), was); assert.equal((await json(api + "/events")).recording_kept, false); assert.match(await text(`/run/${id}/events`), /recording behind this run is gone/); assert.equal((await db.unmarked()).length, 0);
 });
 
 test("everything that happened: filtered, page by page, and before a death", { skip }, async () => {
@@ -330,20 +333,20 @@ test("everything that happened: filtered, page by page, and before a death", { s
   const api = `/api/v1/runs/${id}/events`, all = async (q: string) => { const out: any[] = []; for (let u: string | undefined = `${api}?${q}`; u; ) { const x: any = await json(u); assert.ok(x.events.length <= 200); out.push(...x.events); u = x.next && new URL(x.next).pathname + new URL(x.next).search; } return out; };
   assert.ok((await json(api)).next, "while it's going on"); await batch(id, 39, p[39]);
   const count = (f: (e: Event) => boolean) => l.filter(f).length, player = (x?: string) => !!x?.startsWith("p"), every = await all("attempt=2"), f = MADE[0].fights[1], inside = (e: Event) => e.t >= f.at * 1000 && e.t <= (f.at + f.for) * 1000;
-  assert.equal(every.length, count((e) => inside(e) && ["hit", "heal", "miss", "interrupt", "death"].includes(e.e))); assert.deepEqual(every.map((e) => e.t), every.map((e) => e.t).sort((a, b) => a - b));
+  assert.equal(every.length, count((e) => inside(e) && ["hit", "heal", "miss", "interrupt", "death"].includes(e.e))); assert.deepEqual(every.map((e) => e.at_seconds), every.map((e) => e.at_seconds).sort((a, b) => a - b));
   assert.equal((await all("kind=taken")).length, count((e) => e.e === "hit" && player(e.to))); assert.equal((await all("kind=healing&player=2")).length, count((e) => e.e === "heal" && (e.from === "p2" || e.to === "p2")));
-  const run = await json(`/api/v1/runs/${id}`), a = run.attempts[1], did = a.detail.did.find((u: any) => u.player === 2 && !u.heal), same = (await all(`attempt=2&player=3&kind=damage&ability=${encodeURIComponent(did.ability)}`)); assert.equal(same.length, did.n); assert.equal(same.reduce((n, e) => n + e.n, 0), did.total); assert.ok(same.every((e) => e.by === "Dex Calloway" && e.to === a.boss && e.health <= 100));
-  const stops = run.attempts.flatMap((x: any) => x.detail.stops); assert.ok(stops.length); assert.equal(stops.reduce((n: number, x: any) => n + x.n, 0), count((e) => e.e === "interrupt"));
+  const run = await inner(id), a = run.attempts[1], did = a.detail!.did.find((u: any) => u.player === 2 && !u.heal)!, same = (await all(`attempt=2&player=3&kind=damage&ability=${encodeURIComponent(did.ability)}`)); assert.equal(same.length, did.n); assert.equal(same.reduce((n, e) => n + e.amount, 0), did.total); assert.ok(same.every((e) => e.from === "Dex Calloway" && e.to === a.boss && e.health_before_percent <= 100));
+  const stops = run.attempts.flatMap((x) => x.detail!.stops!); assert.ok(stops.length); assert.equal(stops.reduce((n: number, x: any) => n + x.n, 0), count((e) => e.e === "interrupt"));
   // The last ten seconds of somebody who died: only what reached them, and the death at the end.
-  const last = await json(`${api}?death=2`), d = run.deaths[1], name = run.players[d.player].name; assert.ok(last.events.every((e: any) => e.to === name && e.t <= d.t && e.t >= d.t - 10)); assert.equal(last.events.at(-1).kind, "death"); assert.equal(last.events.at(-2).ability, d.cause);
+  const last = await json(`${api}?death=2`), d = run.deaths[1], name = run.players[d.player].name; assert.ok(last.events.every((e: any) => e.to === name && e.at_seconds <= d.t && e.at_seconds >= d.t - 10)); assert.equal(last.events.at(-1).kind, "death"); assert.equal(last.events.at(-2).ability, d.cause);
   assert.match(await text(`/run/${id}/events?death=2`), /In the last ten seconds/); assert.match(await text(`/run/${id}?attempt=1`), /events\?death=1[\s\S]*events\?attempt=1|Interrupts/);
   for (const q of ["attempt=99", "player=0", "kind=toString", "kind=x", "ability=Nope", "at=9999999-9", "at=x", "death=0", "attempt=&player=&kind=&ability=", "attempt=1&attempt=2", "player[]=1"]) for (const u of [`/run/${id}/events?${q}`, `${api}?${q}`]) assert.doesNotMatch(await text(u), /undefined|NaN|\[object/, u);
   assert.match((await get(`/run/${id}/events`)).headers.get("content-security-policy")!, /form-action 'self'/); assert.equal((await get("/run/" + randomUUID() + "/events")).status, 404);
 });
 
 test("damage by target, and attempts added up", { skip }, async () => {
-  const id = randomUUID(); await batch(id, 0, old(0)); const api = `/api/v1/runs/${id}`, run = await json(api), won = await json(`${api}/totals?sum=won`), total = (x: any) => x.damage.reduce((a: number, b: number) => a + b, 0);
-  assert.equal(won.attempts, 3); assert.equal(total(won), run.attempts.filter((a: any) => a.won).reduce((n: number, a: any) => n + total(a), 0)); assert.equal((await json(`${api}/totals`)).attempts, 5); assert.deepEqual([(await json(`${api}/totals?sum=failed&boss=3`)).boss, (await json(`${api}/totals?sum=failed&boss=2`)).attempts], ["Stormtalon", 0]);
+  const id = randomUUID(); await batch(id, 0, old(0)); const api = `/api/v1/runs/${id}`, run = await json(api), won = await json(`${api}/totals?sum=won`), total = (l: any[]) => l.reduce((a: number, b: any) => a + b.damage, 0);
+  assert.equal(won.attempts, 3); assert.equal(total(won.players), total(run.attempt_players.filter((x: any) => run.attempts[x.attempt - 1].result === "defeated"))); assert.equal((await json(`${api}/totals`)).attempts, 5); assert.deepEqual([(await json(`${api}/totals?sum=failed&boss=3`)).boss, (await json(`${api}/totals?sum=failed&boss=2`)).attempts], ["Stormtalon", 0]);
   const last = await text(`/run/${id}?attempt=5`); for (const x of [/on the boss/, /Damage by target/, /<th>Storm Wisp<\/th>/, /Who healed whom/, /Multi-hit/, /<th>Missed<\/th>/, /Added up/]) assert.match(last, x);
   assert.doesNotMatch(await text(`/run/${id}?attempt=1`), /Damage by target|on the boss/, "the boss was the only target");
   const page = await text(`/run/${id}?sum=won`); assert.match(page, /3 won attempts, 13:13 of fighting/); assert.match(page, /totals\?sum=won"/); assert.doesNotMatch(page, /Watch this fight/); assert.match(await text(`/run/${id}?sum=failed&boss=3`), /1 failed attempt at Stormtalon/);
@@ -356,15 +359,15 @@ test("a run that's tidied away during an update doesn't stop the others", { skip
   await db.pool.query("UPDATE runs SET marked = 0 WHERE id = ANY($1)", [ids]); await db.pool.query("DELETE FROM graphs WHERE run_id = ANY($1)", [ids]);
   const was = db.batches; db.batches = async (id) => { const l = await was.call(db, id); if (id === ids[0]) await db.pool.query("DELETE FROM runs WHERE id = $1", [id]); return l; };
   try { await live.catchUp(); } finally { db.batches = was; }
-  assert.equal((await get(`/api/v1/runs/${gone}`)).status, 404); assert.ok((await json(`/api/v1/runs/${stays}/graphs/1`)).lines.length);
+  assert.equal((await get(`/api/v1/runs/${gone}`)).status, 404); assert.ok((await json(`/api/v1/runs/${stays}/graphs/1`)).steps.length);
 });
 
 test("one fight over time: while it goes on, later, and after the recording is gone", { skip }, async () => {
-  const id = randomUUID(), l = hide(old(0)), mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, api = `/api/v1/runs/${id}`, total = (n: number[]) => Math.round(n.reduce((a, b) => a + b, 0));
-  await batch(id, 0, l.slice(0, mid)); const going = await json(`${api}/graphs/2`); assert.ok(going.live && going.lines.length === 5); assert.match(await text(`/run/${id}?attempt=2`), /data-over="[^"]+\/graphs\/2" data-attempt="2" data-going="1"/);
+  const id = randomUUID(), l = hide(old(0)), mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, api = `/api/v1/runs/${id}`, total = (l: any[], k: string) => Math.round(l.reduce((a, b) => a + b[k], 0));
+  await batch(id, 0, l.slice(0, mid)); const going = await json(`${api}/graphs/2`); assert.ok(going.live && new Set(going.steps.map((x: any) => x.name)).size === 5); assert.match(await text(`/run/${id}?attempt=2`), /data-over="[^"]+\/graphs\/2" data-attempt="2" data-going="1"/);
   await stop(); await start(); assert.deepEqual(await json(`${api}/graphs/2`), going, "the same after a restart"); await batch(id, 1, l.slice(mid));
-  const run = await json(api), all = await Promise.all(run.attempts.map((a: any) => json(new URL(a.graphs).pathname)));
-  all.forEach((g, i) => { const a = run.attempts[i]; assert.equal(g.attempt, i + 1); assert.equal(g.boss, a.boss); for (const p of g.lines) for (const k of ["damage", "healing", "taken"]) assert.equal(total(p[k]), Math.round(a[k][p.player])); assert.equal(g.deaths.length, run.deaths.filter((d: any) => d.attempt === i).length); });
+  const run = await inner(id), all = await Promise.all((await json(api)).attempts.map((a: any) => json(new URL(a.graphs).pathname)));
+  const r5 = [1, 2, 3, 4, 5]; all.forEach((g, i) => { const a = run.attempts[i]; assert.equal(g.attempt, i + 1); assert.equal(g.boss, a.boss); for (const p of r5) for (const [k, was] of [["damage", a.damage], ["healing", a.healing], ["damage_taken", a.taken]] as const) { assert.equal(total(g.steps.filter((x: any) => x.player === p), k), Math.round(was[p - 1])); assert.equal(total(g.ability_steps.filter((x: any) => x.player === p && x.does === k), "amount"), Math.round(was[p - 1])); } assert.equal(g.deaths.length, run.deaths.filter((d: any) => d.attempt === i).length); });
   for (const x of ["0", "9", "x", "-1", "1.5"]) assert.equal((await get(`${api}/graphs/${x}`)).status, 404, x); assert.equal((await get(`/api/v1/runs/${randomUUID()}/graphs/1`)).status, 404); assert.doesNotMatch(JSON.stringify(all), /sample-/);
   const row = (await db.at(id))!, q = (s: string) => db.pool.query(s, [row.id]), want = async () => assert.deepEqual(await json(`${api}/graphs/2`), all[1]);
   await q("DELETE FROM graphs WHERE run_id = $1"); await q("UPDATE runs SET marked = 2 WHERE id = $1"); assert.equal((await get(`${api}/graphs/2`)).status, 404); await live.catchUp(); await want();
@@ -372,8 +375,8 @@ test("one fight over time: while it goes on, later, and after the recording is g
 });
 
 test("everything that happened in one part of an attempt", { skip }, async () => {
-  const id = randomUUID(); await batch(id, 0, old(0)); const api = `/api/v1/runs/${id}/events`, run = await json(`/api/v1/runs/${id}`), pull = run.attempts[1].start;
-  const some = await json(`${api}?attempt=2&from=20&to=25`); assert.ok(some.events.length > 5); assert.ok(some.events.every((e: any) => e.t >= pull + 20 && e.t <= pull + 25)); assert.ok(!some.next || /from=20&to=25/.test(some.next));
+  const id = randomUUID(); await batch(id, 0, old(0)); const api = `/api/v1/runs/${id}/events`, pull = (await inner(id)).attempts[1].start;
+  const some = await json(`${api}?attempt=2&from=20&to=25`); assert.ok(some.events.length > 5); assert.ok(some.events.every((e: any) => e.at_seconds >= pull + 20 && e.at_seconds <= pull + 25)); assert.ok(!some.next || /from=20&to=25/.test(some.next));
   const page = await text(`/run/${id}/events?attempt=2&from=20&to=25`); assert.match(page, /from 0:20 to 0:25/); assert.match(page, /name="from" value="20"/); assert.match(page, /Show the whole attempt/);
   const whole = (await json(`${api}?attempt=2`)).events; for (const x of ["from=25&to=20", "from=x&to=9", "from=5", "from=-1&to=5", "from=99999&to=99999", "from=1&from=2&to=5"]) assert.deepEqual((await json(`${api}?attempt=2&${x}`)).events, whole, x);
   assert.deepEqual((await json(`${api}?from=5&to=6`)).events, (await json(api)).events, "only within an attempt");
@@ -392,6 +395,42 @@ test("the version and the release notes", { skip }, async () => {
   assert.equal(x.version, version); assert.equal(x.notes[0].version, version);
   for (const n of x.notes) { assert.ok(n.heading && n.date && n.changes.length, n.version); assert.ok(page.includes(`id="${n.version}"`)); }
   for (const p of ["/", "/how", "/rankings", "/run/nope"]) { const t = await (await get(p)).text(); assert.ok(t.includes(`FCON ${version}`), p); assert.match(t, /href="\/release-notes"/); assert.match(t, /href="https:\/\/github\.com\/Bezgelor\/fcon"/); }
+});
+
+test("every page's numbers can be taken along, and every field is explained", { skip }, async () => {
+  const id = await ranked(1, { as: "-take" }), two = await ranked(0, { as: "-take" }), [person, guild] = [(await db.person((await source(beta)).id, "sample-dex-calloway-take")).address, "sample-paper-tigers"], b = board().replace("/api/v1", "");
+  // No page with numbers is forgotten: each has its data, all of its tables, and a text to copy.
+  const where = new Set<string>();
+  for (const p of ["/", `/run/${id}`, `/run/${id}?attempt=1`, `/run/${id}?sum=won&boss=1`, `/run/${id}/events`, `/run/${id}/events?attempt=1&from=1&to=9`, `/run/${id}/compare?with=${two}`, `/player/${person}`, `/guild/${guild}`, "/rankings", b, "/release-notes"]) {
+    const page = await text(p), main = page.slice(page.indexOf("<main"), page.indexOf("</main>")), un = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)), json1 = un(/href="([^"]+)" download="fcon-[a-z0-9-]+\.json"/.exec(main)?.[1] ?? ""), a = guideFor(json1); assert.ok(a, `${p} has no data`); where.add(a.path);
+    const x = await json(json1); assert.equal(x.guide, `${base}/api/v1`); assert.ok(x.summary.length > 10, p); assert.doesNotMatch(JSON.stringify(x), /undefined|NaN|\[object/);
+    for (const [k, v] of Object.entries(x)) if (!Array.isArray(v)) assert.ok(k === "guide" || k === "summary" || k in FIELDS, `${p}: ${k} isn't explained`);
+    assert.deepEqual(Object.keys(x).filter((k) => Array.isArray(x[k])).sort(), [...a.lists].sort(), p);
+    for (const l of a.lists) { for (const row of x[l]) for (const k of Object.keys(row)) assert.ok((LISTS[l as keyof typeof LISTS][1] as string[]).includes(k), `${l}.${k}`); }
+    const files = [...main.matchAll(/<li><a href="([^"]+)" download>/g)].map((m) => un(m[1])); assert.ok(files.length >= a.lists.length);
+    for (const f of files.filter((f) => !f.endsWith("/all"))) { const r = await get(f), t = await r.text(); assert.equal(r.status, 200, f); assert.match(r.headers.get("content-type")!, /text\/csv/); assert.match(r.headers.get("content-disposition")!, /^attachment; filename=fcon-[a-z-]+\.csv$/); const l = new URL(f, base).searchParams.get("list")!; if (x[l]) assert.equal(t.trim().split("\r\n").length, x[l].length + 1, f); assert.ok(t.startsWith((LISTS[l as keyof typeof LISTS][1] as string[]).join(","))); }
+    const copy = await text(un(/data-copy="([^"]+)"/.exec(main)![1])); assert.ok(copy.startsWith(x.summary)); assert.ok(copy.includes(x.guide)); assert.doesNotMatch(copy, /undefined|NaN|\[object/);
+  }
+  const graphs = `/api/v1/runs/${id}/graphs/1`, g = await json(graphs); for (const l of guideFor(graphs)!.lists) for (const row of g[l]) for (const k of Object.keys(row)) assert.ok((LISTS[l as keyof typeof LISTS][1] as string[]).includes(k), `${l}.${k}`);
+  where.add(guideFor(graphs)!.path); where.add(guideFor("/api/v1/now")!.path); await json("/api/v1/now"); where.add("/api/v1/runs/{run}/events/all"); assert.deepEqual(ADDRESSES.map((a) => a.path).filter((p) => !where.has(p)), [], "every address is tried here");
+  for (const bad of [`/api/v1/runs/${id}?format=xml`, `/api/v1/runs/${id}?format=csv&list=toString`, `/api/v1/runs/${id}/events/all?format=text`]) assert.equal((await get(bad)).status, 400, bad); assert.equal((await get(`/api/v1/runs/${randomUUID()}?format=csv`)).status, 404);
+  // Names and numbers agree, and both count from 1.
+  const run = await json(`/api/v1/runs/${id}`), names = new Map(run.players.map((p: any) => [p.player, p.name])); assert.equal(names.get(1), "Huck Ironside"); for (const l of ["attempt_players", "abilities", "hits_taken", "deaths"]) for (const r of run[l]) assert.equal(r.name, names.get(r.player)); assert.equal(Math.min(...run.abilities.map((u: any) => u.attempt)), 1);
+  const of = (l: any[], k: string, p: number) => l.filter((x) => x.player === p).reduce((n, x) => n + x[k], 0); for (const p of run.players) for (const k of ["damage", "healing", "damage_taken"]) assert.equal(of(run.attempt_players, k, p.player), p[k]);
+});
+
+test("every event of a run in one file", { skip }, async () => {
+  const id = randomUUID(), l = hide(old(0)); await batch(id, 0, l); const n = l.filter((e) => ["hit", "heal", "miss", "interrupt", "death"].includes(e.e)).length, all = `/api/v1/runs/${id}/events/all`;
+  const csv = (await text(all)).trim().split("\r\n"), lines = (await text(all + "?format=json")).trim().split("\n").map((x) => JSON.parse(x)); assert.equal(csv.length, n + 1); assert.equal(lines.length, n); assert.match(csv[0], /^at_seconds,kind,from,ability,to,amount/); assert.ok(lines.slice(2000).filter((e) => e.kind === "taken" || e.kind === "healing").every((e) => e.health_before_percent !== undefined), "also where one part ends and the next begins");
+  let paged = 0; for (let u: string | undefined = `/api/v1/runs/${id}/events?kind=death`; u; ) { const x: any = await json(u); paged += x.events.length; u = x.next && new URL(x.next).pathname + new URL(x.next).search; } assert.equal(lines.filter((e) => e.kind === "death").length, paged);
+  await db.pool.query("DELETE FROM batches b USING runs r WHERE r.id = b.run_id AND r.key = $1", [id]); assert.equal((await get(all)).status, 404);
+});
+
+test("the guide says the same everywhere", { skip }, async () => {
+  const g = await json("/api/v1"), llms = await text("/llms.txt"), open = await json("/openapi.json"), page = await text("/data"); assert.match((await get("/llms.txt")).headers.get("content-type")!, /text\/plain/);
+  for (const a of ADDRESSES) { assert.ok(llms.includes(a.path) && page.includes(a.path), a.path); assert.ok(open.paths[a.path]?.get.responses[200]); for (const [k] of a.params ?? []) assert.ok(open.paths[a.path].get.parameters.some((p: any) => p.name === k)); }
+  for (const [k, [, fields]] of Object.entries(LISTS)) { assert.deepEqual(Object.keys(open.components.schemas[k].properties), fields); for (const f of fields) assert.ok(f in FIELDS && f in g.fields && llms.includes(`\`${f}\``), `${k}.${f}`); }
+  for (const s of [JSON.stringify(g), llms, JSON.stringify(open), page]) assert.doesNotMatch(s, /undefined|NaN|\[object|%7B/); assert.equal(g.addresses.length, ADDRESSES.length); assert.match(await text("/how"), /href="\/data"/);
 });
 
 test("other sites can read, nobody can write, and addresses don't get out", { skip }, async () => {
@@ -419,6 +458,6 @@ test("boss loot survives a restart and repeated batches, using this run's anonym
   assert.match(content, /Boss loot[\s\S]*&#60;Boots&#62;[\s\S]*<td>Medic<\/td>/);
   assert.doesNotMatch(await text(page + "?attempt=1"), /<h3>Boss loot/);
   const r = await json(api);
-  assert.equal(r.attempts[1].loot.length, 1);
-  assert.deepEqual(r.attempts[1].loot[0].awards, [{ t: 245, player: 1, count: 1 }]);
+  assert.equal(r.loot.length, 1); const { attempt, player, name, received, count, item_name } = r.loot[0];
+  assert.deepEqual({ attempt, player, name, received, count, item_name }, { attempt: 2, player: 2, name: "Medic", received: 1, count: 1, item_name: "<Boots>" });
 });

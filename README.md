@@ -73,6 +73,8 @@ A run's page never links to its players or guilds. Only the game server's projec
 
 Game servers aren't settings. They're in the database: [adding one](deploy/README.md#a-game-server).
 
-## Fonts
+## License
 
-Saira Stencil One, Saira Semi Condensed, Covered By Your Grace, and Gochi Hand, from Fontsource, under the [SIL Open Font License](public/fonts/OFL.txt).
+[BSD-3-Clause](LICENSE): use it, change it, and run it for your own server.
+
+The fonts have their own license: Saira Stencil One, Saira Semi Condensed, Covered By Your Grace, and Gochi Hand, from Fontsource, under the [SIL Open Font License](public/fonts/OFL.txt).

@@ -59,14 +59,18 @@ export interface Attempt {
   healing: number[];
   taken: number[];
   loot?: Drop[];
-  detail?: { did: Use[]; took: Blow[]; stops?: Stop[] };
+  detail?: Detail;
 }
 
-/** What one player did with one ability in one attempt. `over` is overkill or overhealing. */
-export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; total: number; most: number; over: number }
+/** Lists that came later are missing from runs whose recording is gone. */
+export interface Detail { did: Use[]; took: Blow[]; stops?: Stop[]; to?: Toward[] }
+/** What one player did with one ability in one attempt. `over` is overkill or overhealing, and `missed` how often a hit didn't land. */
+export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; multis?: number; total: number; most: number; over: number; missed?: number }
 /** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it didn't land. */
-export interface Blow { player: number; by: string; ability: string; n: number; crits: number; total: number; most: number; stopped: number; missed: number }
+export interface Blow { player: number; by: string; ability: string; n: number; crits: number; multis?: number; total: number; most: number; stopped: number; missed: number }
 
+/** What one player did to one enemy, or healed one player (`ally`). `stopped` is what the enemy's shield and absorbs took. World bosses have no list of who healed whom. */
+export interface Toward { player: number; heal: boolean; to?: string; ally?: number; boss?: true; n: number; total: number; over: number; stopped: number }
 /** Casts one player interrupted. `of` is who was casting. */
 export interface Stop { player: number; ability: string; of: string; n: number }
 /** The names behind the ids in a recording. `slots` are places in `players`. */

@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.7.0 (January 1, 2027)
+
+See where the damage and healing went
+
+- The exact numbers show how much each player did to each enemy, and how much of it was on the boss, once a fight has more than one enemy.
+- "Who healed whom" shows where each player's healing went, and how much of it was too much. World bosses don't have this list: too many people are there.
+- Attempts can be added up: all of them, only the won ones, or only the failed ones, for every boss or just one.
+- Abilities show their average, how often they hit more than once, and how often they missed, when your server sends that.
+- Runs from the last 90 days get the new numbers as well.
+
 ## 0.6.4 (January 1, 2027)
 
 No more frozen fights

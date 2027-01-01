@@ -54,6 +54,7 @@ No key is needed to read, and other websites may read it from a browser.
 | `/release-notes` | `/api/v1/release-notes`, from `CHANGELOG.md` |
 | `/run/{id}` | `/api/v1/runs/{id}` |
 | | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more` and `beats`, then `over` |
+| `/run/{id}?sum=won` | `/api/v1/runs/{id}/totals?sum=won`: attempts added up. `sum` is `all`, `won`, or `failed`, and `boss` narrows it to one, counted from 1 |
 | | `/api/v1/runs/{id}/fights/{number}`: one finished fight, blow by blow |
 | `/run/{id}/compare?with={id}` | `/api/v1/runs/{id}/compare?with={id}` |
 | `/player/{id}` | `/api/v1/players/{id}` |

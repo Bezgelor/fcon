@@ -5,6 +5,7 @@ import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
 import { ago, grow, more, runAt } from "../src/lib/play.ts";
 import { roster, stats } from "../src/lib/stats.ts";
+import { single, together } from "../src/lib/sums.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
 import { readBatch } from "../src/server/check.ts";
@@ -53,6 +54,31 @@ test("what a stream turns into", () => {
   b.push({ t: 41_000, e: "death", id: "p1", fall: true }); assert.equal(b.run().deaths[2].by, "The ground");
   b.push({ t: 42_000, e: "x_new", whatever: 1 }); b.push({ t: 50_000, e: "end", finished: true }); assert.equal(b.over, true);
   assert.throws(() => b.push({ t: 51_000, e: "beat" }), BadStream);
+});
+
+test("who it reached, multi-hits, and hits that missed", () => {
+  const more: Event[] = [{ t: 500, e: "unit", id: "a1", name: "Wisp" }, { t: 500, e: "unit", id: "a2", name: "Wisp" }, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 1100, e: "hit", from: "p1", to: "u1", ability: 7, n: 100, shield: 4, absorbed: 6, multi: true }, { t: 1200, e: "hit", from: "p1", to: "a1", ability: 7, n: 30, over: 3 }, { t: 1300, e: "hit", from: "p1", to: "a2", ability: 7, n: 20 },
+    { t: 1400, e: "miss", from: "p1", to: "u1", ability: 8, why: "immune" }, { t: 1500, e: "heal", from: "p2", to: "p1", ability: 8, n: 9, over: 1 }, { t: 1600, e: "heal", from: "p2", to: "p2", ability: 8, n: 5 }];
+  const d = build([...START, ...more]).run().attempts[0].detail!;
+  assert.deepEqual(d.to, [{ player: 0, heal: false, to: "Aethros", boss: true, n: 1, total: 100, over: 0, stopped: 10 }, { player: 0, heal: false, to: "Wisp", n: 2, total: 50, over: 3, stopped: 0 }, { player: 1, heal: true, ally: 0, n: 1, total: 9, over: 1, stopped: 0 }, { player: 1, heal: true, ally: 1, n: 1, total: 5, over: 0, stopped: 0 }]);
+  assert.deepEqual(d.did.map((u) => [u.ability, u.n, u.multis, u.missed]), [["Tornado", 3, 1, 0], ["Mend", 2, 0, 0], ["Mend", 0, 0, 1]]);
+  const crowd = build([{ ...START[0], kind: "world_boss" }, ...START.slice(1), ...more]).run().attempts[0].detail!; assert.ok(crowd.to!.length === 2 && crowd.to!.every((x) => !x.heal), "no list of two hundred times two hundred");
+});
+
+test("attempts added up", () => {
+  for (let i = 0; i < MADE.length; i++) {
+    const r = made(i), one = r.attempts.map((_, n) => single(r, n)), won = together(r, "won"), failed = together(r, "failed"), all = together(r, "all")!;
+    assert.equal(all.attempts, r.attempts.length); assert.equal((won?.attempts ?? 0) + (failed?.attempts ?? 0), all.attempts); assert.equal(sum(all.deaths), r.deaths.filter((d) => d.attempt >= 0).length);
+    for (const k of ["damage", "healing", "taken"] as const) assert.deepEqual(all[k], r.players.map((_, p) => sum(one.map((x) => x[k][p]))));
+    for (const p of r.players.keys()) for (const x of [all, ...one]) { const of = (heal: boolean) => sum(x.detail!.to!.filter((t) => t.player === p && t.heal === heal).map((t) => t.total)); assert.equal(of(false), x.damage[p]); assert.equal(of(true), x.healing[p]); assert.equal(sum(x.detail!.did.filter((u) => u.player === p && !u.heal).map((u) => u.total)), x.damage[p]); }
+    const most = Math.max(...one.flatMap((x) => x.detail!.did.map((u) => u.most))); assert.equal(Math.max(...all.detail!.did.map((u) => u.most)), most, "the biggest hit isn't added up");
+  }
+  const r = made(), same = JSON.stringify(r); together(r, "all"); assert.equal(JSON.stringify(r), same, "the run stays as it was");
+  assert.equal(together(r, "won", "Nobody"), undefined); assert.equal(together(r, "failed", "Stormtalon")!.attempts, 1);
+  const going = build([...START, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }]).run(); assert.equal(together(going, "all"), undefined, "a fight that's going on waits");
+  const reset = build([...START, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 9000, e: "over", fight: 1, result: "reset", left: 50 }]).run(); assert.ok(together(reset, "all")); assert.equal(together(reset, "failed"), undefined);
+  // From before these lists were kept.
+  for (const a of r.attempts) for (const d of [a.detail!]) { delete d.to; for (const u of d.did) { delete u.multis; delete u.missed; } } assert.equal(together(r, "all")!.detail!.to, undefined); assert.doesNotMatch(JSON.stringify(together(r, "all")), /null|NaN/);
 });
 
 test("streams that make no sense are turned away", () => {

@@ -12,6 +12,8 @@ const DOES: Record<string, [name: string, share: number][]> = {
   esper: [["Telekinetic Strike", 4], ["Mind Burst", 5], ["Haunt", 1]], engineer: [["Pulse Blast", 4], ["Bio Shell", 3], ["Electrocute", 3]],
 };
 const HEALS: Record<string, string[]> = { medic: ["Emission", "Crisis Wave", "Dual Shock"], warrior: ["Bolstering Strike"], spellslinger: ["Runes of Protection"], esper: ["Mending Banner"], stalker: ["Nano Virus"], engineer: ["Recursive Matrix"] };
+/** Bosses that call for help, so some of the damage goes elsewhere. */
+const ADDS: Record<string, string> = { Stormtalon: "Storm Wisp" };
 const id = (s: string) => "sample-" + s.toLowerCase().replaceAll(" ", "-");
 
 export function stream(m: Made, started: number): Event[] {
@@ -24,16 +26,19 @@ export function stream(m: Made, started: number): Event[] {
   m.group.forEach(([cls, role,,, name], i) => first.push({ t: 0, e: "player", id: p(i), class: cls, role, ...(i ? {} : { leader: true }), ...(name ? { who: id(name), name, ...(m.guild ? { guild: "g1" } : {}) } : {}) }));
   if (m.public) first.push({ t: 0, e: "public", on: true });
   bosses.forEach((name, i) => first.push({ t: 0, e: "unit", id: `u${i + 1}`, name, boss: true }));
+  const help = bosses.filter((b) => ADDS[b]); help.forEach((b, i) => first.push({ t: 0, e: "unit", id: `a${i + 1}`, name: ADDS[b] }));
   const deadAt: [t: number, slot: number][] = [];
   m.fights.forEach((f, n) => {
-    const unit = `u${bosses.indexOf(f.boss) + 1}`, end = f.at + f.for, alive = (s: number, t: number) => !f.dead.some((d) => d[1] === s && f.at + d[0] <= t), mine = f.hp * (1 - f.left / 100), own = [...new Set(f.dead.map((d) => d[2]))];
+    const unit = `u${bosses.indexOf(f.boss) + 1}`, add = ADDS[f.boss] && `a${help.indexOf(f.boss) + 1}`, end = f.at + f.for, alive = (s: number, t: number) => !f.dead.some((d) => d[1] === s && f.at + d[0] <= t), mine = f.hp * (1 - f.left / 100), own = [...new Set(f.dead.map((d) => d[2]))];
     say(f.at, "pull", { fight: n + 1, name: f.boss, units: [unit] });
     for (const s of all) {
       const [cls,, dmg, heal] = m.group[s], times: number[] = [];
       for (let t = f.at + 0.8 + s * 0.13; t < end; t += 1.5) if (alive(s, t)) times.push(t);
-      for (const t of times) {
+      for (const [i, t] of times.entries()) {
         const crit = r() < 0.22, d = Math.round(((mine * dmg) / times.length) * (0.6 + r() * 0.5) * (crit ? 1.9 : 1)), h = Math.round(((mine * 0.58 * heal) / times.length) * (0.7 + r() * 0.6));
-        say(t, "hit", { from: p(s), to: unit, ability: ab(pick(DOES[cls])), n: d, ...(crit ? { crit } : {}) });
+        const at = add && i % 9 > 6 ? add : unit;
+        say(t, "hit", { from: p(s), to: at, ability: ab(pick(DOES[cls])), n: d, ...(crit ? { crit } : {}), ...((i + s) % 8 === 3 ? { multi: true } : {}) });
+        if ((i + s) % 37 === 20) say(t + 0.1, "miss", { from: p(s), to: at, ability: ab(DOES[cls][0][0]), why: "deflect" });
         const up = all.filter((x) => alive(x, t + 0.2)), to = r() < 0.6 && up.includes(0) ? 0 : up[Math.floor(r() * up.length)];
         if (h && to !== undefined) say(t + 0.2, "heal", { from: p(s), to: p(to), ability: ab(HEALS[cls][Math.floor(r() * HEALS[cls].length)]), n: h, over: Math.round(h * r() * 0.3) });
       }

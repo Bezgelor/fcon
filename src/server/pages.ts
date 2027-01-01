@@ -7,6 +7,7 @@ import { hasMap } from "../lib/map.ts";
 import { filters, smallArrow } from "../lib/pencil.ts";
 import { ahead, FEW, type Kind } from "../lib/marks.ts";
 import { bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
+import { count, single, together, WHICH, type Sum, type Which } from "../lib/sums.ts";
 import { bossesOf, clock, compareLine, compareTables, groupSize, killers, labels, oneLiner, outcome, plural, remark, short, shortName, verdict, whole, wipes } from "../lib/words.ts";
 import { GROUND, UNKNOWN, type Attempt, type Run } from "../lib/types.ts";
 import type { Group, Listed, One, Row, Same, Standing } from "./db.ts";
@@ -87,28 +88,61 @@ function bossLoot(a: Attempt, who: (i: number) => string): Html | false {
   return html`<div class="nums loot"><h3>Boss loot</h3>${table("left", ["Item", "Quantity", "Recipient"], rows)}</div>`;
 }
 
-export function runPage(v: View, s: Full, asked: number | undefined): string {
+/** Who did how much to whom. Six columns at most, and the rest together. */
+function grid(title: string, r: Run, rows: { player: number; total: number; over: number; col: string }[], who: (i: number) => string): Html {
+  const cols = new Map<string, number>(), cells = new Map<string, number>(), lost = new Map<number, number>();
+  for (const x of rows) cols.set(x.col, (cols.get(x.col) ?? 0) + x.total);
+  const top = [...cols].sort((a, b) => b[1] - a[1]).map((c) => c[0]), heads = top.length > 7 ? top.slice(0, 6) : top, more = top.length - heads.length, rest = `${more} others`;
+  for (const x of rows) { const k = `${x.player}|${heads.includes(x.col) ? x.col : rest}`; cells.set(k, (cells.get(k) ?? 0) + x.total); lost.set(x.player, (lost.get(x.player) ?? 0) + x.over); }
+  const all = more ? [...heads, rest] : heads, did = r.players.map((_, i) => i).filter((i) => lost.has(i)), row = (i: number) => all.map((c) => cells.get(`${i}|${c}`) ?? 0), total = (i: number) => row(i).reduce((a, b) => a + b, 0);
+  const wasted = [...lost.values()].some(Boolean);
+  return html`<h3>${title}</h3>${table("", ["Player", ...all, ...(wasted ? ["Too much"] : [])], did.sort((a, b) => total(b) - total(a)).map((i) => { const l = lost.get(i)!, t = total(i); return [who(i), ...row(i).map((n) => (n ? whole(n) : "")), ...(wasted ? [l ? `${whole(l)}, ${Math.round((100 * l) / (t + l))}%` : ""] : [])]; }))}`;
+}
+/** The tables for one attempt, or for several added up. */
+function exact(r: Run, x: Sum, who: (i: number) => string): Html {
+  const heals = r.sends.includes("heal"), hits = r.sends.includes("hit"), num = (yes: boolean, n: number) => (yes ? whole(n) : "Not recorded"), sec = Math.max(1, x.length), sum = (l: number[]) => l.reduce((a, b) => a + b, 0), d = x.detail;
+  const hurt = d?.to?.filter((t) => !t.heal) ?? [], healed = d?.to?.filter((t) => t.heal) ?? [], adds = hurt.some((t) => !t.boss) && hurt.some((t) => t.boss), boss = (i?: number) => sum(hurt.filter((t) => t.boss && (i === undefined || t.player === i)).map((t) => t.total));
+  const line = (name: string, dmg: number, b: number, heal: number, took: number, dead: number) => [name, num(hits, dmg), ...(adds ? [whole(b)] : []), hits ? whole(dmg / sec) : "", num(heals, heal), heals ? whole(heal / sec) : "", num(hits, took), dead];
+  const multi = d?.did.some((u) => u.multis), missed = d?.did.some((u) => u.missed);
+  return html`${table("", ["Player", "Damage", ...(adds ? ["on the boss"] : []), "per sec.", "Healing", "per sec.", "Taken", "Deaths"], [...r.players.map((_, i) => line(who(i), x.damage[i], boss(i), x.healing[i], x.taken[i], x.deaths[i])), ...(r.players.length === 1 ? [] : [line(r.crowd ? "Everyone" : "Group", sum(x.damage), boss(), sum(x.healing), sum(x.taken), sum(x.deaths))])])}
+${new Set(hurt.map((t) => t.to)).size > 1 ? grid("Damage by target", r, hurt.map((t) => ({ ...t, col: t.to ?? UNKNOWN })), who) : ""}
+${healed.length && r.players.length > 1 ? grid("Who healed whom", r, healed.map((t) => ({ ...t, col: who(t.ally!) })), who) : ""}
+${d?.did.length ? html`<h3>What everyone did</h3>${table("left2", ["Player", "Ability", "Total", "Uses", "Average", "Critical", ...(multi ? ["Multi-hit"] : []), "Biggest", ...(missed ? ["Missed"] : []), "Too much"], d.did.map((u) => { const share = (n = 0) => (u.n ? `${Math.round((100 * n) / u.n)}%` : ""); return [who(u.player), u.ability + (u.heal ? ", healing" : ""), whole(u.total), u.n, u.n ? whole(u.total / u.n) : "", share(u.crits), ...(multi ? [share(u.multis)] : []), whole(u.most), ...(missed ? [u.missed || ""] : []), whole(u.over)]; }))}` : ""}
+${d?.took.length ? html`<h3>What hit whom</h3>${table("left2", ["Player", "Ability", "Total", "Hits", "Average", "Biggest", "Shielded", "Missed"], d.took.map((u) => [who(u.player), `${u.ability}, ${u.by}`, whole(u.total), u.n, u.n ? whole(u.total / u.n) : "", whole(u.most), whole(u.stopped), u.missed]))}` : ""}
+${d?.stops?.length ? html`<h3>Interrupts</h3>${table("left2", ["Player", "Interrupted", "Times"], d.stops.map((y) => [who(y.player), `${y.ability}, ${y.of}`, y.n]))}` : ""}`;
+}
+
+/** Several attempts together: all, won, or failed ones, of every boss or of one. */
+export interface Of { which: Which; boss?: string }
+export function runPage(v: View, s: Full, asked: number | undefined, of?: Of): string {
   const r = s.run, names = labels(r), solo = r.players.length === 1, last = r.attempts.length - 1, at = asked !== undefined && asked >= 0 && asked <= last ? asked : last, who = (i: number) => names[i];
-  const heals = r.sends.includes("heal"), hits = r.sends.includes("hit"), num = (yes: boolean, n: number) => (yes ? whole(n) : "Not recorded");
+  const heals = r.sends.includes("heal"), hits = r.sends.includes("hit");
   const stat = html`<div class="stat s">${r.live ? "Live" : r.finished ? "Run complete" : r.missing && s.state === "cut" ? "Cut off" : "Not finished"}<small><span data-clock>${clock(r.length)}</span>, ${deaths(r)}</small></div>`;
   const hero = plainHero(r.place, `${day(r.startedAt, v.zone)}, ${hour(r.startedAt, v.zone)}. ${solo ? "Solo" : groupSize(r.players.length)} on ${serverName(r)}, ${r.difficulty}.`, stat);
-  const a = r.attempts[at], here = r.deaths.filter((d) => d.attempt === at), sum = (l: number[]) => l.reduce((x, y) => x + y, 0), sec = Math.max(1, a?.length ?? 1);
-  const all = r.players.map((_, i) => i), crowd = all.length > SHOWN, shown = cast(r, a), does = parts(r);
+  const a = r.attempts[at], here = r.deaths.filter((d) => d.attempt === at);
+  const sum = of && together(r, of.which, of.boss), crowd = r.players.length > SHOWN, shown = cast(r, sum ?? a), does = parts(r), bosses = bossesOf(r);
+  const link = (which: Which, boss?: string) => `?sum=${which}${boss === undefined ? "" : `&boss=${bosses.indexOf(boss) + 1}`}#attempts`;
+  const kinds = (Object.keys(WHICH) as Which[]).map((k) => ({ k, n: count(r, k) })).filter((x, _, l) => x.n && (x.k === "all" || x.n < l[0].n)), both = kinds[0]?.n > 1;
   const role = (i: number) => { const d = does[i]; return d ? html`${raw(sign(d.role, d.role + (d.guessed ? ", going by what they did" : "")))} ` : ""; };
-  const attempts = a && html`<div class="wrap sec" id="attempts">${tape("Attempt by attempt")}<div class="tabs">${r.attempts.map((q, i) => html`<a href="?attempt=${i + 1}#attempts" data-soft${i === at ? raw(' aria-current="true"') : ""}>${little(q, i)}<span>${i + 1}. ${shortName(q.boss)}<small>${outcome(q)}, ${clock(q.length)}</small></span></a>`)}</div>${r.live || a.going ? "" : html`<div class="fv sheet own" data-fight hidden></div><p><button type="button" class="act ln" data-watch="/api/v1/runs/${s.address}/fights/${at + 1}" data-attempt="${at}">Watch this fight</button></p>`}
+  const bars = (a: { damage: number[]; healing: number[] }, dead: (i: number) => boolean) => html`<div class="pl5 hd"><span></span><span></span><span>Damage${hits ? "" : ": not recorded"}</span><span>Healing${heals ? "" : ": not recorded"}</span></div>${shown.map((i) => [r.players[i], i] as const).map(([p, i]) => html`<div class="pl5"><span class="fig">${raw(figure(p, dead(i), i))}</span><span><b>${role(i)}${who(i)}</b><small>${p.name ? p.cls : "Name hidden"}${p.guild ? `, ${p.guild}` : ""}</small></span>${hits ? pencilBar(a.damage[i] / Math.max(1, ...a.damage), short(a.damage[i]), i, "", "damage") : html`<span></span>`}${heals ? pencilBar(a.healing[i] / Math.max(1, ...a.healing), short(a.healing[i]), i + 9, "var(--o)", "healing") : html`<span></span>`}</div>`)}${crowd ? html`<p class="note">The eight with the most damage, and four more with the most healing. All ${r.players.length} are in the exact numbers below.</p>` : ""}`;
+  const every = r.deaths.length ? html`<h3>Every death in the run</h3>${table("left", ["Time", "Player", "Cause", ""], r.deaths.map((d, i) => [clock(d.t), who(d.player), d.cause + (d.by === GROUND || d.by === UNKNOWN ? "" : ", " + d.by), html`<a href="/run/${s.address}/events?death=${i + 1}">What came before</a>`]))}` : "";
+  const one = a && html`${r.live || a.going ? "" : html`<div class="fv sheet own" data-fight hidden></div><p><button type="button" class="act ln" data-watch="/api/v1/runs/${s.address}/fights/${at + 1}" data-attempt="${at}">Watch this fight</button></p>`}
 <div class="att"><div class="boss">${raw(bossPanel(a.boss, a.won, a.left))}<div><h3>${a.boss}, attempt ${a.no}</h3><p class="h wx">${remark(r, at)}</p></div></div>
-<div><div class="pl5 hd"><span></span><span></span><span>Damage${hits ? "" : ": not recorded"}</span><span>Healing${heals ? "" : ": not recorded"}</span></div>${shown.map((i) => [r.players[i], i] as const).map(([p, i]) => html`<div class="pl5"><span class="fig">${raw(figure(p, here.some((d) => d.player === i), i))}</span><span><b>${role(i)}${who(i)}</b><small>${p.name ? p.cls : "Name hidden"}${p.guild ? `, ${p.guild}` : ""}</small></span>${hits ? pencilBar(a.damage[i] / Math.max(1, ...a.damage), short(a.damage[i]), i, "", "damage") : html`<span></span>`}${heals ? pencilBar(a.healing[i] / Math.max(1, ...a.healing), short(a.healing[i]), i + 9, "var(--o)", "healing") : html`<span></span>`}</div>`)}${crowd ? html`<p class="note">The eight with the most damage, and four more with the most healing. All ${r.players.length} are in the exact numbers below.</p>` : ""}</div></div>
+<div>${bars(a, (i) => here.some((d) => d.player === i))}</div></div>
 ${bossLoot(a, who)}
 <details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${a.boss}, attempt ${a.no}, ${clock(a.length)}</h3>
-${table("", ["Player", "Damage", "per sec.", "Healing", "per sec.", "Taken", "Deaths"], [...r.players.map((_, i) => [who(i), num(hits, a.damage[i]), hits ? whole(a.damage[i] / sec) : "", num(heals, a.healing[i]), heals ? whole(a.healing[i] / sec) : "", num(hits, a.taken[i]), here.filter((d) => d.player === i).length]), ...(solo ? [] : [[r.crowd ? "Everyone" : "Group", num(hits, sum(a.damage)), hits ? whole(sum(a.damage) / sec) : "", num(heals, sum(a.healing)), heals ? whole(sum(a.healing) / sec) : "", num(hits, sum(a.taken)), here.length]])])}
-${a.detail?.did.length ? html`<h3>What everyone did</h3>${table("left2", ["Player", "Ability", "Total", "Uses", "Critical", "Biggest", "Too much"], a.detail.did.map((u) => [who(u.player), u.ability + (u.heal ? ", healing" : ""), whole(u.total), u.n, `${Math.round((100 * u.crits) / u.n)}%`, whole(u.most), whole(u.over)]))}` : ""}
-${a.detail?.took.length ? html`<h3>What hit whom</h3>${table("left2", ["Player", "Ability", "Total", "Hits", "Biggest", "Shielded", "Missed"], a.detail.took.map((u) => [who(u.player), `${u.ability}, ${u.by}`, whole(u.total), u.n, whole(u.most), whole(u.stopped), u.missed]))}` : ""}
-${a.detail?.stops?.length ? html`<h3>Interrupts</h3>${table("left2", ["Player", "Interrupted", "Times"], a.detail.stops.map((x) => [who(x.player), `${x.ability}, ${x.of}`, x.n]))}` : ""}
-${r.deaths.length ? html`<h3>Every death in the run</h3>${table("left", ["Time", "Player", "Cause", ""], r.deaths.map((d, i) => [clock(d.t), who(d.player), d.cause + (d.by === GROUND || d.by === UNKNOWN ? "" : ", " + d.by), html`<a href="/run/${s.address}/events?death=${i + 1}">What came before</a>`]))}` : ""}</div></details>
-<p class="gap"><a class="act ln" href="/run/${s.address}/events?attempt=${at + 1}">Everything that happened in this attempt</a></p></div>`;
+${exact(r, single(r, at), who)}
+${every}</div></details>
+<p class="gap"><a class="act ln" href="/run/${s.address}/events?attempt=${at + 1}">Everything that happened in this attempt</a></p>`;
+  const summed = (x: Sum) => html`${bosses.length > 1 ? html`<div class="tabs one sums"><a href="${link(of!.which)}" data-soft${of!.boss === undefined ? raw(' aria-current="true"') : ""}>Every boss</a>${bosses.filter((b) => count(r, of!.which, b)).map((b) => html`<a href="${link(of!.which, b)}" data-soft${b === of!.boss ? raw(' aria-current="true"') : ""}>${shortName(b)}</a>`)}</div>` : ""}
+<p class="h wx added">${x.attempts} ${of!.which === "all" ? "" : `${WHICH[of!.which].toLowerCase()} `}${plural(x.attempts, "attempt")}${of!.boss === undefined ? "" : ` at ${shortName(of!.boss)}`}, ${clock(x.length)} of fighting.</p>${bars(x, () => false)}
+<details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${WHICH[of!.which]} attempts${of!.boss === undefined ? "" : `, ${of!.boss}`}, ${clock(x.length)}</h3>
+${exact(r, x, who)}
+${every}</div></details>`;
+  const attempts = a && html`<div class="wrap sec" id="attempts">${tape("Attempt by attempt")}<div class="tabs">${r.attempts.map((q, i) => html`<a href="?attempt=${i + 1}#attempts" data-soft${i === at && !sum ? raw(' aria-current="true"') : ""}>${little(q, i)}<span>${i + 1}. ${shortName(q.boss)}<small>${outcome(q)}, ${clock(q.length)}</small></span></a>`)}</div>${both ? html`<div class="tabs one sums"><span>Added up</span>${kinds.map(({ k, n }) => html`<a href="${link(k, sum && of!.boss !== undefined && count(r, k, of!.boss) ? of!.boss : undefined)}" data-soft${sum && of!.which === k ? raw(' aria-current="true"') : ""}>${WHICH[k]} <small>${n}</small></a>`)}</div>` : ""}${sum ? summed(sum) : one}</div>`;
   const kills = killers(r);
-  return page(v, { title: `${r.place} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}`, hero, main: r.live ? html` data-live="/api/v1/runs/${s.address}/live" data-page="1"` : undefined },
-    html`${sheet(r, { graph: true, link: true, selected: at })}${data("run", { ...r, attempts: r.attempts.map(({ detail: _, ...q }) => q) })}${attempts || ""}
+  return page(v, { title: `${r.place} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}${sum ? `/totals${link(of!.which, of!.boss).replace("#attempts", "")}` : ""}`, hero, main: r.live ? html` data-live="/api/v1/runs/${s.address}/live" data-page="1"` : undefined },
+    html`${sheet(r, { graph: true, link: true, selected: sum ? undefined : at })}${data("run", { ...r, attempts: r.attempts.map(({ detail: _, ...q }) => q) })}${attempts || ""}
 <div class="wrap sec">${kills.length ? html`${tape(solo ? "What did it" : "What killed whom")}${killed(kills.map((k) => ({ by: k.by, n: k.n, who: solo ? undefined : some(k.who.map((n, i) => (n ? who(i) + (n > 1 ? ` ×${n}` : "") : "")).filter(Boolean)) })))}` : ""}
 ${r.live ? "" : html`<p class="gap"><a class="act ln" href="/run/${s.address}/compare">Compare with another run</a></p>`}
 <p class="note">${r.missing ? "Something is missing here: the server had to leave out part of this run, or the connection broke off. " : ""}${r.players.some((p) => !p.name) ? "Players who don't want to be shown appear by class only. " : ""}${s.public ? "This run is public." : "This run is private. Only people with its address can see it."}</p></div>`);

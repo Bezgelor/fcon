@@ -16,7 +16,7 @@ export interface Reel1 { attempt: number; start: number; cast: number[]; beats: 
 
 /** With more players than this, we draw eight for their damage and four for their healing. */
 export const SHOWN = 12;
-export function cast(run: Run, a: Attempt | undefined): number[] {
+export function cast(run: Run, a: Pick<Attempt, "damage" | "healing"> | undefined): number[] {
   const all = run.players.map((_, i) => i);
   if (!a || all.length <= SHOWN) return all.slice(0, SHOWN);
   const most = (l: number[], n: number, not: number[] = []) => all.filter((i) => !not.includes(i)).sort((x, y) => l[y] - l[x]).slice(0, n), hard = most(a.damage, 8);

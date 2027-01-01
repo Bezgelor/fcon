@@ -124,3 +124,4 @@ summary{cursor:pointer}.exact{margin-top:22px}.exact summary{display:inline-bloc
 .nums{font-size:14.5px}.nums th{font-size:13.5px}.nums th,.nums td{padding-left:7px}}
 @media(prefers-reduced-motion:no-preference){.first .ink{animation:ink .4s ease-out both}@keyframes ink{from{opacity:0}}
 .i1{animation-delay:.19s!important}.i2{animation-delay:.38s!important}.i3{animation-delay:.57s!important}.i4{animation-delay:.76s!important}.i5{animation-delay:.95s!important}.i6{animation-delay:1.14s!important}.i7{animation-delay:1.33s!important}.i8{animation-delay:1.52s!important}.i9{animation-delay:1.71s!important}.i10{animation-delay:1.9s!important}.i11{animation-delay:2.1s!important}}
+.tabs.sums{align-items:baseline;margin:-8px 0 16px}.tabs.sums span{font-weight:600}.page .tabs.sums a{flex:0 0 auto}.tabs.sums small{display:inline;margin-left:3px}.added{font-size:30px;line-height:1.1;color:var(--pen);margin:6px 0 14px}

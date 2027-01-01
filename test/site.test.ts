@@ -341,6 +341,16 @@ test("everything that happened: filtered, page by page, and before a death", { s
   assert.match((await get(`/run/${id}/events`)).headers.get("content-security-policy")!, /form-action 'self'/); assert.equal((await get("/run/" + randomUUID() + "/events")).status, 404);
 });
 
+test("damage by target, and attempts added up", { skip }, async () => {
+  const id = randomUUID(); await batch(id, 0, old(0)); const api = `/api/v1/runs/${id}`, run = await json(api), won = await json(`${api}/totals?sum=won`), total = (x: any) => x.damage.reduce((a: number, b: number) => a + b, 0);
+  assert.equal(won.attempts, 3); assert.equal(total(won), run.attempts.filter((a: any) => a.won).reduce((n: number, a: any) => n + total(a), 0)); assert.equal((await json(`${api}/totals`)).attempts, 5); assert.deepEqual([(await json(`${api}/totals?sum=failed&boss=3`)).boss, (await json(`${api}/totals?sum=failed&boss=2`)).attempts], ["Stormtalon", 0]);
+  const last = await text(`/run/${id}?attempt=5`); for (const x of [/on the boss/, /Damage by target/, /<th>Storm Wisp<\/th>/, /Who healed whom/, /Multi-hit/, /<th>Missed<\/th>/, /Added up/]) assert.match(last, x);
+  assert.doesNotMatch(await text(`/run/${id}?attempt=1`), /Damage by target|on the boss/, "the boss was the only target");
+  const page = await text(`/run/${id}?sum=won`); assert.match(page, /3 won attempts, 13:13 of fighting/); assert.match(page, /totals\?sum=won"/); assert.doesNotMatch(page, /Watch this fight/); assert.match(await text(`/run/${id}?sum=failed&boss=3`), /1 failed attempt at Stormtalon/);
+  for (const q of ["sum=x", "sum=toString", "sum=won&boss=9", "sum=won&boss=0", "sum=won&sum=all", "sum=failed&boss=2", "boss=1"]) { const x = await text(`/run/${id}?${q}`); assert.doesNotMatch(x, /undefined|NaN|\[object/, q); assert.match(x, /Attempt by attempt/); }
+  for (const q of ["sum=x", "sum=won&boss=9", "sum=won&sum=all"]) assert.equal((await get(`${api}/totals?${q}`)).status, 404); assert.equal((await get(`/api/v1/runs/${randomUUID()}/totals`)).status, 404);
+});
+
 test("the pretend server, and pages that say it's made up", { skip }, async () => {
   const g = await game("Sample", true); await seed(g.feed);
   const id = await play(g.feed, MADE[3], Infinity); await read(g); const page = await text(`/run/${id}`); g.http.closeAllConnections(); g.http.close(); assert.match(page, /made up/); assert.match(page, /Not finished/); assert.match(page, /Name hidden/);

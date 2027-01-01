@@ -3,6 +3,9 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
+import { WHICH, type Which } from "../lib/sums.ts";
+import type { Run } from "../lib/types.ts";
+import { bossesOf } from "../lib/words.ts";
 import { Api } from "./api.ts";
 import type { Config } from "./config.ts";
 import { KEEP_DAYS, type Row, type Same, type Store } from "./db.ts";
@@ -52,6 +55,12 @@ export function makeApp(c: Config, db: Store, live: Live) {
   const full = <T extends Row>(rows: T[]) => Promise.all(rows.map((r) => live.full(r)));
   const run = async (a: string) => { const r = await db.at(a); return r && live.full(r); };
 
+  /** `sum` is all, won, or failed, and `boss` the place of a boss in the run, from 1. */
+  const sumOf = (r: Run, { query: q }: Pick<Request, "query">): pages.Of | undefined => {
+    if (typeof q.sum !== "string" || !Object.hasOwn(WHICH, q.sum)) return undefined;
+    const boss = typeof q.boss === "string" && /^\d{1,3}$/.test(q.boss) ? bossesOf(r)[Number(q.boss) - 1] : undefined;
+    return q.boss !== undefined && boss === undefined ? undefined : { which: q.sum as Which, boss };
+  };
   app.get("/", async (_, res) => { const now = await live.now(), runs = await full(await db.publicRuns()); res.send(pages.home(view(res), now, runs, now.kind === "sample")); });
   app.get("/api/v1/runs", async (_, res) => void res.json({ runs: (await full(await db.publicRuns())).map((r) => api.brief(r)) }));
   app.get("/api/v1/now/selection", async (_, res) => {
@@ -62,7 +71,9 @@ export function makeApp(c: Config, db: Store, live: Live) {
   app.get("/how", (_, res) => void res.send(pages.howPage(view(res), KEEP_DAYS)));
 
   both("/release-notes", "release-notes", async () => notes, (res, x) => pages.notesPage(view(res), x), (x) => ({ version, notes: x }));
-  both("/run/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined), (x) => api.run(x));
+  both("/run/:a", "runs/:a", (req) => run(String(req.params.a)), (res, x, req) => pages.runPage(view(res), x, /^\d{1,4}$/.test(String(req.query.attempt)) ? Number(req.query.attempt) - 1 : undefined, sumOf(x.run, req)), (x) => api.run(x));
+  // The numbers behind the run page's "Added up".
+  app.get("/api/v1/runs/:a/totals", async (req, res) => { const s = await run(String(req.params.a)), of = s && sumOf(s.run, { query: { sum: "all", ...req.query } }); s && of ? void res.json(api.totals(s, of)) : lost(req, res); });
   both("/run/:a/compare", "runs/:a/compare", async (req) => {
     const a = await run(String(req.params.a)), asked = typeof req.query.with === "string" ? req.query.with : undefined;
     if (!a || a.run.live) return undefined;

@@ -1,6 +1,6 @@
 import { bare, BadStream, RunBuilder } from "../lib/build.ts";
 import { ago, more } from "../lib/play.ts";
-import type { Run } from "../lib/types.ts";
+import type { Run, Words } from "../lib/types.ts";
 import { readBatch, wrong } from "./check.ts";
 import type { Row, Server, Store } from "./db.ts";
 import { MADE, stream } from "./sample.ts";
@@ -89,10 +89,29 @@ export class Live {
     o.b.cut();
     let run: Run | null = null;
     try { run = o.b.run(); } catch { /* It never had a player. */ }
-    await this.db.closeRun(o.id, run);
+    await this.db.closeRun(o.id, run, o.b.words());
     this.open.delete(k);
     for (const tell of watchers.keys()) tell("over", {});
   }
+  /**
+   * Works out older runs again when the rules for ranking them are new, from their recording as long as that's there.
+   * One after the other, so everything else goes on meanwhile.
+   */
+  async catchUp(stop?: AbortSignal): Promise<void> {
+    for (let rows; !stop?.aborted && (rows = await this.db.unmarked()).length; ) for (const row of rows) {
+      if (stop?.aborted) return;
+      const texts = await this.db.batches(row.id);
+      let b: RunBuilder | undefined;
+      if (texts.length === row.next) try {
+        b = new RunBuilder(row);
+        for (const text of texts) for (const e of readBatch(text)) b.push(e);
+        if (!b.over) b.cut();
+      } catch (x) { if (!(x instanceof BadStream)) throw x; b = undefined; }
+      await this.db.again(row.id, b?.run() ?? row.run!, b?.words(), b ? texts : []);
+    }
+  }
+  /** The names a run's recording needs, or nothing when they're gone. */
+  async words(row: Row): Promise<Words | null> { return row.state === "live" ? (await this.load(row)).b.words() : this.db.wordsOf(row.id); }
   /** We have everything this server has to say up to now. */
   upToDate(server: string): void { this.current.set(server, Date.now()); }
   /** Ends the runs nobody has heard from. While we can't reach their server or are still catching up, they may well be going on, so they get an hour. */

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { setTimeout as wait } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import type { Event } from "../lib/build.ts";
-import { MADE, stream, type Made } from "./sample.ts";
+import { by, MADE, stream, type Made } from "./sample.ts";
 
 const ONE_ANSWER = 1024 * 1024, MOST_READERS = 8, MOST_WAIT = 25;
 const sha = (s: string) => createHash("sha256").update(s).digest();
@@ -75,6 +75,6 @@ if (import.meta.main) {
   try {
     if (process.argv.includes("--seed")) await seed(feed);
     show("Player", "player", "sample-huck-ironside"); show("Guild", "guild", "sample-paper-tigers");
-    for (let i = 0; ; i++) { const m = MADE[i % 3]; await play(feed, { ...m, seed: Date.now() % 100_000 }, speed, signal, (run) => show(m.place, "run", run)); await wait(Number(arg("rest") ?? 60) * 1000, undefined, { signal }); }
+    for (let i = 0; ; i++) { const m = by(MADE[i % 3], i); await play(feed, { ...m, seed: Date.now() % 100_000 }, speed, signal, (run) => show(m.place, "run", run)); await wait(Number(arg("rest") ?? 60) * 1000, undefined, { signal }); }
   } catch (e) { if (!signal.aborted) throw e; }
 }

@@ -261,6 +261,65 @@ test("the front page keeps a fight to its outcome and drops an unlisted run", { 
   await read(); assert.equal((await live.now()).kind, "sample");
 });
 
+const board = (o: Record<string, string> = {}) => "/api/v1/rankings/board?" + new URLSearchParams({ realm: "Beta", place: "Ranked Place", difficulty: "normal", players: "5", version: "9.9", ...o });
+/** A public run in a place of its own. `faster` shortens it, `as` gives every player another id. */
+const ranked = async (i: number, o: { as?: string; who?: boolean; public?: boolean; change?: (e: Event) => Event } = {}) => {
+  const id = randomUUID(), l = hide(old(i)).map((e) => (e.e === "run" ? { ...e, place: { ...e.place, name: "Ranked Place" }, version: "9.9" } : e.e === "player" ? (o.who === false ? { t: 0, e: "player", id: e.id, class: e.class } : { ...e, who: e.who + (o.as ?? "") }) : e)).map((e) => o.change?.(e) ?? e);
+  await batch(id, 0, l, beta); if (o.public !== false) { beta.feed.add({ run: id, public: true }); await read(beta); } return id;
+};
+test("rankings: public runs only, like with like, and everyone once with their best", { skip }, async () => {
+  assert.equal((await get(board())).status, 404);
+  const slow = await ranked(1); let b = await json(board());
+  const of = (kind: string, x = b) => x.groups.filter((g: any) => g.kind === kind).map((g: any) => g.run.page.split("/").at(-1));
+  assert.deepEqual(of("run"), [slow]); assert.deepEqual(b.bosses, ["Blade-Wind the Invoker", "Aethros", "Stormtalon"]); assert.equal(b.boss, "Stormtalon"); assert.equal(b.damage.length, 5);
+  const fast = await ranked(0); b = await json(board()); assert.deepEqual(of("run"), [fast], "the same people once, with their best"); assert.equal(b.groups.find((g: any) => g.kind === "run").value, MADE[0].length); assert.equal(b.groups[0].guild, "Paper Tigers");
+  const other = await ranked(1, { as: "-b" }), nobody = await ranked(2, { who: false }); b = await json(board());
+  assert.deepEqual(of("run"), [fast, nobody, other]); assert.deepEqual(b.groups.filter((g: any) => g.kind === "run").map((g: any) => g.place), [1, 2, 3]);
+  // Nobody's id, and nothing that leads to a player's page.
+  for (const x of [JSON.stringify(b), await text(board().slice(7)), await text("/rankings"), await text("/api/v1/rankings")]) assert.doesNotMatch(x, /sample-huck|person_id|\/player\/|undefined|NaN|\[object/);
+  // The damage is the one from the run, for each second of the fight.
+  const run = await json(`/api/v1/runs/${fast}`), won = run.attempts.at(-1), m = (await json(board({ class: "Spellslinger" }))).damage; assert.equal(won.won, true); assert.equal(m.length, 3); assert.ok(m.every((x: any, i: number) => x.player.cls === "Spellslinger" && (!i || x.value <= m[i - 1].value)));
+  assert.ok(Math.abs(m.find((x: any) => x.run.page.endsWith(fast) || x.run.page.endsWith(slow)).value - Math.max(won.damage[2] / won.length, (await json(`/api/v1/runs/${slow}`)).attempts.at(-1).damage[2] / MADE[1].fights.at(-1)!.for)) < 1e-6);
+  // Left out: private, a copy, a crowd, something missing, not finished.
+  const none = [await ranked(0, { as: "-c", public: false }), await ranked(0, { as: "-d", change: (e) => (e.e === "run" ? { ...e, replay: true } : e) }), await ranked(0, { as: "-e", change: (e) => (e.e === "run" ? { ...e, kind: "world_boss" } : e) }), await ranked(0, { as: "-f", change: (e) => (e.e === "health" && e.t === 2000 ? { t: 2000, e: "gap" } : e) })];
+  const now = JSON.stringify(await json(board())); for (const id of none) assert.ok(!now.includes(id)); const part = await ranked(0, { as: "-g", change: (e) => (e.e === "end" ? { ...e, finished: false } : e) }); b = await json(board()); assert.ok(!of("run").includes(part)); assert.ok(of("kill").includes(part), "a won fight counts in a run that wasn't finished");
+  // Private again: gone at once.
+  beta.feed.add({ run: fast, public: false }); await read(beta); b = await json(board()); assert.ok(!JSON.stringify(b).includes(fast)); assert.ok(of("run").includes(slow), "then the same people's next best counts");
+  for (const bad of [{ players: "x" }, { version: "1" }, { realm: "Alpha" }, { place: "x".repeat(300) }]) assert.equal((await get(board(bad as any))).status, 404); assert.equal((await get("/rankings/board?place=a&place=b")).status, 404); assert.equal((await json(board({ boss: "Nobody", class: "Bard" }))).boss, "Stormtalon");
+});
+
+test("a player's own bests, and how far ahead of the others", { skip }, async () => {
+  const who = "sample-dex-calloway", mine = async () => json(`/api/v1/players/${(await db.person((await source(beta)).id, who)).address}`), on = (p: any) => p.standings.find((x: any) => x.version === "9.9" && x.boss === "Stormtalon" && x.kind === "damage");
+  let p = await mine(); const own = p.bosses_own.find((b: any) => b.boss === "Stormtalon" && b.place === "Ranked Place"); assert.equal(own.won, 2); assert.equal(own.tries, 4); assert.equal(own.fastest, 289); assert.ok(own.damage.best > own.damage.usual);
+  assert.equal(on(p).ahead_of, null, "too few others"); for (const as of ["-h", "-i", "-j"]) await ranked(0, { as, change: (e) => (e.e === "hit" && e.from === "p3" ? { ...e, n: Math.round(e.n / 10) } : e) });
+  p = await mine(); assert.ok(on(p).others >= 5); assert.ok(on(p).ahead_of >= 50); const page = await text(new URL(p.page).pathname); assert.match(page, /Your own bests/); assert.match(page, /ahead of \d+% of \d+ other Spellslingers/); assert.match(await text("/guild/sample-paper-tigers"), /Boss by boss/);
+});
+
+test("older runs are ranked and worked out again after an update", { skip }, async () => {
+  const id = await ranked(0, { as: "-old" }), api = `/api/v1/runs/${id}`, want = await json(api), row = (await db.at(id))!, all = (q: string) => db.pool.query(q, [row.id]).then((r) => r.rows);
+  const marks = "SELECT * FROM marks WHERE run_id = $1 ORDER BY kind, attempt, slot", was = await all(marks); assert.ok(was.length > 20);
+  const forget = async () => { await all("DELETE FROM marks WHERE run_id = $1"); await all("UPDATE runs SET marked = 0, words = NULL, team = NULL WHERE id = $1"); await all("UPDATE batches SET t0 = NULL, t1 = NULL WHERE run_id = $1"); };
+  await forget(); await all("UPDATE runs SET run = jsonb_set(run, '{attempts,0,detail}', '{\"did\":[],\"took\":[]}') WHERE id = $1"); await live.catchUp(); assert.deepEqual(await json(api), want); assert.deepEqual(await all(marks), was); assert.ok((await json(api + "/events?attempt=1")).events.length);
+  // The recording is gone after a while. The results stay, and can still be ranked.
+  await forget(); await all("DELETE FROM batches WHERE run_id = $1"); await live.catchUp(); assert.deepEqual(await json(api), want); assert.deepEqual(await all(marks), was); assert.equal((await json(api + "/events")).recorded, false); assert.match(await text(`/run/${id}/events`), /recording behind this run is gone/); assert.equal((await db.unmarked()).length, 0);
+});
+
+test("everything that happened: filtered, page by page, and before a death", { skip }, async () => {
+  const id = randomUUID(), l = hide(old(0)), p = parts(l, 40); for (let i = 0; i < 39; i++) await batch(id, i, p[i]);
+  const api = `/api/v1/runs/${id}/events`, all = async (q: string) => { const out: any[] = []; for (let u: string | undefined = `${api}?${q}`; u; ) { const x: any = await json(u); assert.ok(x.events.length <= 200); out.push(...x.events); u = x.next && new URL(x.next).pathname + new URL(x.next).search; } return out; };
+  assert.ok((await json(api)).next, "while it's going on"); await batch(id, 39, p[39]);
+  const count = (f: (e: Event) => boolean) => l.filter(f).length, player = (x?: string) => !!x?.startsWith("p"), every = await all("attempt=2"), f = MADE[0].fights[1], inside = (e: Event) => e.t >= f.at * 1000 && e.t <= (f.at + f.for) * 1000;
+  assert.equal(every.length, count((e) => inside(e) && ["hit", "heal", "miss", "interrupt", "death"].includes(e.e))); assert.deepEqual(every.map((e) => e.t), every.map((e) => e.t).sort((a, b) => a - b));
+  assert.equal((await all("kind=taken")).length, count((e) => e.e === "hit" && player(e.to))); assert.equal((await all("kind=healing&player=2")).length, count((e) => e.e === "heal" && (e.from === "p2" || e.to === "p2")));
+  const run = await json(`/api/v1/runs/${id}`), a = run.attempts[1], did = a.detail.did.find((u: any) => u.player === 2 && !u.heal), same = (await all(`attempt=2&player=3&kind=damage&ability=${encodeURIComponent(did.ability)}`)); assert.equal(same.length, did.n); assert.equal(same.reduce((n, e) => n + e.n, 0), did.total); assert.ok(same.every((e) => e.by === "Dex Calloway" && e.to === a.boss && e.health <= 100));
+  const stops = run.attempts.flatMap((x: any) => x.detail.stops); assert.ok(stops.length); assert.equal(stops.reduce((n: number, x: any) => n + x.n, 0), count((e) => e.e === "interrupt"));
+  // The last ten seconds of somebody who died: only what reached them, and the death at the end.
+  const last = await json(`${api}?death=2`), d = run.deaths[1], name = run.players[d.player].name; assert.ok(last.events.every((e: any) => e.to === name && e.t <= d.t && e.t >= d.t - 10)); assert.equal(last.events.at(-1).kind, "death"); assert.equal(last.events.at(-2).ability, d.cause);
+  assert.match(await text(`/run/${id}/events?death=2`), /In the last ten seconds/); assert.match(await text(`/run/${id}?attempt=1`), /events\?death=1[\s\S]*events\?attempt=1|Interrupts/);
+  for (const q of ["attempt=99", "player=0", "kind=toString", "kind=x", "ability=Nope", "at=9999999-9", "at=x", "death=0", "attempt=&player=&kind=&ability=", "attempt=1&attempt=2", "player[]=1"]) for (const u of [`/run/${id}/events?${q}`, `${api}?${q}`]) assert.doesNotMatch(await text(u), /undefined|NaN|\[object/, u);
+  assert.match((await get(`/run/${id}/events`)).headers.get("content-security-policy")!, /form-action 'self'/); assert.equal((await get("/run/" + randomUUID() + "/events")).status, 404);
+});
+
 test("the pretend server, and pages that say it's made up", { skip }, async () => {
   const g = await game("Sample", true); await seed(g.feed);
   const id = await play(g.feed, MADE[3], Infinity); await read(g); const page = await text(`/run/${id}`); g.http.closeAllConnections(); g.http.close(); assert.match(page, /made up/); assert.match(page, /Not finished/); assert.match(page, /Name hidden/);

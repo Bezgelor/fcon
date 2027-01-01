@@ -4,7 +4,8 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { Api } from "./api.ts";
 import type { Config } from "./config.ts";
-import { KEEP_DAYS, type Row, type Store } from "./db.ts";
+import { KEEP_DAYS, type Row, type Same, type Store } from "./db.ts";
+import { events, KINDS, type Ask, type Kind } from "./events.ts";
 import { WHO as ADDRESS } from "./feed.ts";
 import { MOST_BATCH, type Live } from "./live.ts";
 import * as pages from "./pages.ts";
@@ -16,7 +17,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
   app.disable("x-powered-by");
   app.set("trust proxy", c.proxies);
   app.use(helmet({
-    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'"], connectSrc: ["'self'"], formAction: ["'none'"], baseUri: ["'none'"], frameAncestors: ["'none'"] } },
+    contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'"], connectSrc: ["'self'"], formAction: ["'self'"], baseUri: ["'none'"], frameAncestors: ["'none'"] } },
     // An address is the only lock, so it's never passed on to another site, and no search engine may keep it.
     referrerPolicy: { policy: "no-referrer" }, hsts: secure,
   }));
@@ -68,11 +69,34 @@ export function makeApp(c: Config, db: Store, live: Live) {
     if (asked && !b && ADDRESS.test(asked)) { const o = await run(asked), same = (x: pages.Full) => [x.server_id, x.run.place, x.run.players.length, x.run.version, x.run.difficulty].join("|"); if (o && o.id !== a.id && !o.run.live && same(o) === same(a)) others.unshift((b = o)); }
     return { a, others, b };
   }, (res, x) => pages.comparePage(view(res), x.a, x.others, x.b), (x) => (x.b ? api.compare(x.a, x.b) : { a: api.brief(x.a), b: null }));
+  // Reading a recording is the most work a page can ask for.
+  app.use(["/run/:a/events", "/api/v1/runs/:a/events"], limit(60));
+  both("/run/:a/events", "runs/:a/events", async (req): Promise<pages.Events | undefined> => {
+    const s = await run(String(req.params.a));
+    if (!s) return undefined;
+    const q = req.query, r = s.run, among = (x: unknown, n: number) => (typeof x === "string" && /^\d{1,4}$/.test(x) && Number(x) >= 1 && Number(x) <= n ? Number(x) - 1 : undefined), text = (x: unknown) => (typeof x === "string" && x && x.length <= 200 ? x : undefined);
+    const death = among(q.death, r.deaths.length), attempt = death === undefined ? among(q.attempt, r.attempts.length) : undefined, a = attempt === undefined ? undefined : r.attempts[attempt], d = death === undefined ? undefined : r.deaths[death];
+    const player = among(q.player, r.players.length), kind = text(q.kind) && Object.hasOwn(KINDS, String(q.kind)) ? (q.kind as Kind) : undefined, ability = text(q.ability);
+    const asked: Ask = { ...(d ? { from: Math.max(0, d.t - 10), until: d.t, to: d.player } : { from: a?.start ?? 0, until: a ? a.start + a.length : r.length, player, kind, ability }), at: text(q.at) };
+    const query = new URLSearchParams(Object.entries(d ? { death: death! + 1 } : { attempt: attempt === undefined ? undefined : attempt + 1, player: player === undefined ? undefined : player + 1, kind, ability }).flatMap(([k, x]) => (x === undefined ? [] : [[k, String(x)]]))).toString();
+    const words = (await db.hasRecording(s.id)) ? await live.words(s) : null;
+    return { run: s, asked, attempt, death, query, found: words ? await events(db, s.id, r, words, asked) : undefined };
+  }, (res, x) => pages.eventsPage(view(res), x), (x) => api.events(x));
+
+  both("/rankings", "rankings", () => db.ranked(), (res, x) => pages.rankingsPage(view(res), x), (x) => api.rankings(x));
+  both("/rankings/board", "rankings/board", async (req): Promise<pages.Board | undefined> => {
+    const q = req.query, text = (x: unknown) => (typeof x === "string" && x.length <= 200 ? x : ""), same: Same = { realm: text(q.realm), place: text(q.place), difficulty: text(q.difficulty), players: Number(text(q.players)), version: text(q.version) };
+    const alike = (await db.ranked()).filter((x) => x.realm === same.realm && x.place === same.place && x.difficulty === same.difficulty && x.players === same.players), here = alike.find((x) => x.version === same.version);
+    if (!here) return undefined;
+    const groups = await db.groups(same), bosses = await db.bosses(same), boss = bosses.find((x) => x === q.boss) ?? bosses.at(-1), classes = boss === undefined ? [] : await db.classes(same, boss), cls = classes.find((c) => c === q.class);
+    const [damage, healing] = boss === undefined ? [[], []] : await Promise.all([db.players(same, boss, "damage", cls), db.players(same, boss, "healing", cls)]);
+    return { same, sample: here.sample, versions: alike, groups, bosses, boss, cls, classes, damage, healing };
+  }, (res, x) => pages.boardPage(view(res), x), (x) => api.ranking(x));
   both("/player/:a", "players/:a", async (req) => {
     const address = String(req.params.a), p = await db.ofPerson(address);
     if (!p) return undefined;
     const runs = (await full(p.runs)) as (pages.Full & { slot: number })[];
-    return { address, realm: p.realm, runs, seen: runs.map((r) => ({ run: r.run, me: r.slot })) };
+    return { address, realm: p.realm, runs, seen: runs.map((r) => ({ run: r.run, me: r.slot })), standings: await db.standings(address) };
   }, (res, x) => pages.playerPage(view(res), x), (x) => api.player(x));
   both("/guild/:a", "guilds/:a", async (req) => { const address = String(req.params.a), g = await db.ofGuild(address); return g && { address, ...g, runs: await full(g.runs) }; }, (res, x) => pages.guildPage(view(res), x), (x) => api.guild(x));
 

@@ -59,13 +59,18 @@ export interface Attempt {
   healing: number[];
   taken: number[];
   loot?: Drop[];
-  detail?: { did: Use[]; took: Blow[] };
+  detail?: { did: Use[]; took: Blow[]; stops?: Stop[] };
 }
 
 /** What one player did with one ability in one attempt. `over` is overkill or overhealing. */
 export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; total: number; most: number; over: number }
 /** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it didn't land. */
 export interface Blow { player: number; by: string; ability: string; n: number; crits: number; total: number; most: number; stopped: number; missed: number }
+
+/** Casts one player interrupted. `of` is who was casting. */
+export interface Stop { player: number; ability: string; of: string; n: number }
+/** The names behind the ids in a recording. `slots` are places in `players`. */
+export interface Words { slots: Record<string, number>; units: Record<string, string>; abilities: Record<string, string> }
 
 export interface Death {
   t: number;

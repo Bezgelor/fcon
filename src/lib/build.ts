@@ -1,4 +1,4 @@
-import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Drop, type Player, type Role, type Run, type Use } from "./types.ts";
+import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Drop, type Player, type Role, type Run, type Stop, type Use, type Words } from "./types.ts";
 
 /** One line of the stream (protocol/README.md). Its own fields were checked against protocol/schema.json before it gets here. */
 export interface Event { t: number; e: string; [field: string]: any }
@@ -14,7 +14,7 @@ const BRIEF = 3;
 export const MOST_PLAYERS = 200;
 const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000 };
 
-interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow> }
+interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop> }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
 
 /** Turns a stream into a run, a few events at a time. `run()` can be asked for at any moment. */
@@ -88,7 +88,7 @@ export class RunBuilder {
         const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
         r.attempts.push(a);
         this.attempts.set(e.fight, a);
-        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map() });
+        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map() });
         break;
       }
       case "over": {
@@ -137,7 +137,14 @@ export class RunBuilder {
         break;
       }
       case "miss": { known(e.from); known(e.to); const b = this.slot.get(e.to), f = this.fight(e.from, e.to), name = what(e.ability); if (b !== undefined && f) this.took(f, b, by(e.from), name).missed++; break; }
-      case "interrupt": known(e.from); known(e.to); what(e.ability); break;
+      case "interrupt": {
+        known(e.from); known(e.to);
+        const ability = what(e.ability), player = this.slot.get(e.from), f = this.fight(e.from, e.to);
+        if (player === undefined || !f) break;
+        const of = by(e.to), k = `${player}|${of}|${ability}`, s = f.stops.get(k);
+        if (s) s.n++; else f.stops.set(k, { player, ability, of, n: 1 });
+        break;
+      }
       case "health": {
         for (const [id, h] of Object.entries(e.of as Record<string, number>)) {
           known(id);
@@ -196,6 +203,8 @@ export class RunBuilder {
   }
   /** Who's who for the server that sent this. Never part of a page. */
   whos(): { slot: number; who?: string; guild?: string }[] { return this.people.map((p, slot) => ({ slot, who: p.who, guild: p.guild })); }
+  /** What's needed to read a part of the recording without the rest. */
+  words(): Words { return { slots: Object.fromEntries(this.slot), units: Object.fromEntries([...this.units].map(([id, u]) => [id, u.name])), abilities: Object.fromEntries(this.abilities) }; }
   guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
   private drop(a: Attempt): void {
     const r = this.r!, i = r.attempts.indexOf(a);
@@ -228,6 +237,6 @@ export class RunBuilder {
   }
 }
 const tally = (x: Use | Blow, e: Event) => { x.n++; x.total += e.n; x.most = Math.max(x.most, e.n); if (e.crit) x.crits++; };
-const detail = (f: Fight) => ({ did: [...f.did.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total), took: [...f.took.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total) });
+const detail = (f: Fight) => ({ stops: [...f.stops.values()].map((x) => ({ ...x })).sort((a, b) => b.n - a.n), did: [...f.did.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total), took: [...f.took.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total) });
 /** Without the ability lists, which only the tables need. */
 export const bare = (r: Run): Run => ({ ...r, attempts: r.attempts.map(({ detail: _, ...a }) => a) });

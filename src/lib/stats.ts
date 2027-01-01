@@ -45,6 +45,24 @@ export function stats(seen: Seen[]): Stats {
   }
   return { runs: seen.length, finished: done.filter((s) => s.run.finished).length, hours: seen.reduce((n, s) => n + s.run.length, 0) / 3600, bosses: seen.reduce((n, s) => n + wins(s.run), 0), deaths, killers: list, records, moments };
 }
+/** One boss, from a player's own runs (or a guild's): only ever against themselves. Damage and healing are for each second, in won fights. */
+export interface Own { boss: string; place: string; difficulty: string; players: number; tries: number; won: number; fastest?: number; damage?: { best: number; usual: number }; healing?: { best: number; usual: number } }
+const middle = (l: number[]): number => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+export function bests(seen: Seen[]): Own[] {
+  const all = new Map<string, Own & { d: number[]; h: number[] }>();
+  for (const { run: r, me } of seen) for (const a of r.crowd ? [] : r.attempts) {
+    if (a.going || a.reset) continue;
+    const k = [r.place, r.difficulty, r.players.length, a.boss].join("|"), o = all.get(k) ?? { boss: a.boss, place: r.place, difficulty: r.difficulty, players: r.players.length, tries: 0, won: 0, d: [], h: [] };
+    all.set(k, o); o.tries++;
+    if (!a.won || a.length < 1) continue;
+    o.won++; o.fastest = Math.min(o.fastest ?? Infinity, a.length);
+    if (me < 0) continue;
+    if (a.damage[me] > 0) o.d.push(a.damage[me] / a.length);
+    if (a.healing[me] > 0) o.h.push(a.healing[me] / a.length);
+  }
+  const both = (l: number[]) => (l.length ? { best: Math.max(...l), usual: middle(l) } : undefined);
+  return [...all.values()].map(({ d, h, ...o }) => ({ ...o, damage: both(d), healing: both(h) })).sort((a, b) => a.place.localeCompare(b.place));
+}
 /** The members seen in a guild's runs, by how often they were there. */
 export function roster(runs: Run[], guild: string): { name: string; cls: string; runs: number }[] {
   const m = new Map<string, { name: string; cls: string; runs: number }>();

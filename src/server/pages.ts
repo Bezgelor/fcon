@@ -4,10 +4,12 @@ import { bossPanel, bossSmall, figure, star } from "../lib/doodles.ts";
 import { hasGraph } from "../lib/graph.ts";
 import { hasMap } from "../lib/map.ts";
 import { filters, smallArrow } from "../lib/pencil.ts";
-import { roster, stats, type Seen, type Stats } from "../lib/stats.ts";
+import { ahead, FEW, type Kind } from "../lib/marks.ts";
+import { bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
 import { bossesOf, clock, compareLine, compareTables, groupSize, killers, labels, oneLiner, outcome, plural, remark, short, shortName, verdict, whole, wipes } from "../lib/words.ts";
 import { GROUND, UNKNOWN, type Attempt, type Run } from "../lib/types.ts";
-import type { Row } from "./db.ts";
+import type { Group, Listed, One, Row, Same, Standing } from "./db.ts";
+import { KINDS, type Ask, type Found } from "./events.ts";
 import { data, html, raw, type Html } from "./html.ts";
 import type { Now } from "./live.ts";
 
@@ -26,17 +28,17 @@ const tape = (t: string) => html`<h2 class="tape">${t}</h2>`;
 const little = (a: Attempt, i: number) => html`<span class="${a.going ? "going" : ""}">${raw(smallArrow(a.won || !!a.going, i))}</span>`;
 const strip = (r: Run) => r.attempts.slice(0, 24).map(little);
 const pencilBar = (share: number, text: string, seed: number, color = "", unit = "") => html`<div data-draw="bar" data-share="${share.toFixed(4)}" data-text="${text}" data-seed="${seed}" data-color="${color}" data-unit="${unit}"></div>`;
-const table = (left: string, heads: string[], rows: (string | number)[][]) => html`<table class="${left}"><tr>${heads.map((h) => html`<th>${h}</th>`)}</tr>${rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</table>`;
+const table = (left: string, heads: string[], rows: (string | number | Html)[][]) => html`<table class="${left}"><tr>${heads.map((h) => html`<th>${h}</th>`)}</tr>${rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</table>`;
 const liveTag = html`<b class="now">Live</b>`;
 
-interface Page { title: string; tab?: "runs" | "how"; hero: Html; sample?: boolean; api?: string; main?: Html }
+interface Page { title: string; tab?: "runs" | "rankings" | "how"; hero: Html; sample?: boolean; api?: string; main?: Html }
 export function page(v: View, o: Page, body: Html): string {
   const tab = (id: string, href: string, t: string) => html`<a href="${href}"${o.tab === id ? raw(' aria-current="page"') : ""}>${t}</a>`;
   return html`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${o.title}</title>
 <link rel="stylesheet" href="/site.css?${look}"><link rel="icon" href="/icon.svg"><script type="module" src="/js/client/main.js"></script></head>
 <body data-zone="${v.zone}">${raw(filters)}<div class="page">
-<header class="paint">${raw(star)}<div class="wrap"><nav class="top" aria-label="Main"><a class="br s" href="/">FCON</a>${tab("runs", "/", "Runs")}${tab("how", "/how", "How it works")}</nav>${o.hero}</div></header>
+<header class="paint">${raw(star)}<div class="wrap"><nav class="top" aria-label="Main"><a class="br s" href="/">FCON</a>${tab("runs", "/", "Runs")}${tab("rankings", "/rankings", "Rankings")}${tab("how", "/how", "How it works")}</nav>${o.hero}</div></header>
 ${o.sample ? html`<p class="wrap samplenote">Sample. Every player and number here is made up.</p>` : ""}<main${o.main ?? ""}>${body}</main>
 <footer class="wrap foot">${o.api ? html`<a href="${o.api}">This page as data (JSON)</a><br>` : ""}FCON is made by players. It isn't connected to NCSOFT or Carbine Studios.</footer></div></body></html>`.text;
 }
@@ -99,7 +101,9 @@ ${bossLoot(a, who)}
 ${table("", ["Player", "Damage", "per sec.", "Healing", "per sec.", "Taken", "Deaths"], [...r.players.map((_, i) => [who(i), num(hits, a.damage[i]), hits ? whole(a.damage[i] / sec) : "", num(heals, a.healing[i]), heals ? whole(a.healing[i] / sec) : "", num(hits, a.taken[i]), here.filter((d) => d.player === i).length]), ...(solo ? [] : [[r.crowd ? "Everyone" : "Group", num(hits, sum(a.damage)), hits ? whole(sum(a.damage) / sec) : "", num(heals, sum(a.healing)), heals ? whole(sum(a.healing) / sec) : "", num(hits, sum(a.taken)), here.length]])])}
 ${a.detail?.did.length ? html`<h3>What everyone did</h3>${table("left2", ["Player", "Ability", "Total", "Uses", "Critical", "Biggest", "Too much"], a.detail.did.map((u) => [who(u.player), u.ability + (u.heal ? ", healing" : ""), whole(u.total), u.n, `${Math.round((100 * u.crits) / u.n)}%`, whole(u.most), whole(u.over)]))}` : ""}
 ${a.detail?.took.length ? html`<h3>What hit whom</h3>${table("left2", ["Player", "Ability", "Total", "Hits", "Biggest", "Shielded", "Missed"], a.detail.took.map((u) => [who(u.player), `${u.ability}, ${u.by}`, whole(u.total), u.n, whole(u.most), whole(u.stopped), u.missed]))}` : ""}
-${r.deaths.length ? html`<h3>Every death in the run</h3>${table("left", ["Time", "Player", "Cause"], r.deaths.map((d) => [clock(d.t), who(d.player), d.cause + (d.by === GROUND || d.by === UNKNOWN ? "" : ", " + d.by)]))}` : ""}</div></details></div>`;
+${a.detail?.stops?.length ? html`<h3>Interrupts</h3>${table("left2", ["Player", "Interrupted", "Times"], a.detail.stops.map((x) => [who(x.player), `${x.ability}, ${x.of}`, x.n]))}` : ""}
+${r.deaths.length ? html`<h3>Every death in the run</h3>${table("left", ["Time", "Player", "Cause", ""], r.deaths.map((d, i) => [clock(d.t), who(d.player), d.cause + (d.by === GROUND || d.by === UNKNOWN ? "" : ", " + d.by), html`<a href="/run/${s.address}/events?death=${i + 1}">What came before</a>`]))}` : ""}</div></details>
+<p class="gap"><a class="act ln" href="/run/${s.address}/events?attempt=${at + 1}">Everything that happened in this attempt</a></p></div>`;
   const kills = killers(r);
   return page(v, { title: `${r.place} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}`, hero, main: r.live ? html` data-live="/api/v1/runs/${s.address}/live" data-page="1"` : undefined },
     html`${sheet(r, { graph: true, link: true, selected: at })}${data("run", { ...r, attempts: r.attempts.map(({ detail: _, ...q }) => q) })}${attempts || ""}
@@ -128,12 +132,24 @@ const pairs = (runs: Full[]) => { const seen = new Map<string, Full>(), out: [Fu
 const runList = (runs: Full[], v: View, title: string) => html`<div class="wrap sec">${tape(title)}${runs.map((s) => runRow(s, v))}${pairs(runs).map(([a, b]) => html`<p class="gap"><a class="act ln" href="/run/${a.address}/compare?with=${b.address}">Compare the last two: ${a.run.place}</a></p>`)}</div>`;
 const secret = (whose: string) => html`<div class="wrap"><p class="note">Anyone with ${whose} address can see this page. The runs on it don't link back here.</p></div>`;
 
-export interface Person { address: string; realm: string; runs: (Full & { slot: number })[]; seen: Seen[] }
+/** Each boss against their own earlier fights, and where they stand among public runs. */
+function ownBests(seen: Seen[], standings: Standing[] = []): Html | "" {
+  const l = bests(seen), me = seen[0]?.me >= 0, rate = (x?: { best: number; usual: number }): string[] => (x ? [whole(x.best), whole(x.usual)] : ["", ""]);
+  if (!l.length) return "";
+  const best = (b: { boss: string; place: string; difficulty: string; players: number }) => {
+    // The newest version that has enough others to compare with.
+    const mine = standings.filter((x) => x.boss === b.boss && x.place === b.place && x.difficulty === b.difficulty && x.players === b.players && ahead(x.below, x.others) !== undefined), newest = mine.filter((x) => x.version === mine[0]?.version && x.cls === mine[0]?.cls);
+    return newest.sort((x, y) => x.kind.localeCompare(y.kind)).map((x) => `${x.kind === "damage" ? "Damage" : "Healing"}: ahead of ${ahead(x.below, x.others)}% of ${x.others} other ${x.cls}s on ${x.version}`).join(". ");
+  };
+  return html`<div class="wrap sec">${tape(me ? "Your own bests" : "Boss by boss")}<div class="nums">${table("", ["Boss", "Won", "Fastest", ...(me ? ["Damage per sec., best", "usual", "Healing per sec., best", "usual"] : [])], l.map((b) => [html`<b>${b.boss}</b><small>${b.place}, ${b.difficulty}, ${groupSize(b.players)}</small>${best(b) ? html`<small>${best(b)}.</small>` : ""}`, `${b.won} of ${b.tries}`, b.fastest === undefined ? "" : clock(b.fastest), ...(me ? [...rate(b.damage), ...rate(b.healing)] : [])]))}</div>${me ? html`<p class="note tight">From won fights. “Usual” is the middle one. Only this page shows how you compare, once there are ${FEW} others of your class in public runs of the same kind.</p>` : ""}</div>`;
+}
+
+export interface Person { address: string; realm: string; runs: (Full & { slot: number })[]; seen: Seen[]; standings: Standing[] }
 export function playerPage(v: View, p: Person): string {
   const s = stats(p.seen), newest = p.runs.find((r) => r.run.players[r.slot]?.name), me = newest?.run.players[newest.slot], name = me?.name ?? "Your page";
   const hero = plainHero(name, me ? `${me.cls} on ${p.realm}.${me.guild ? ` ${me.guild}.` : ""}` : `On ${p.realm}.`, me && html`<div class="moments"><span>${raw(figure(me, false, 3, 118))}</span>${s.moments.length ? html`<ul class="h wx">${s.moments.slice(0, 3).map((m) => html`<li>${m}</li>`)}</ul>` : ""}</div>`), o = { title: `${name} · FCON`, api: `/api/v1/players/${p.address}`, sample: p.runs.some((r) => r.sample), hero };
   if (!p.runs.length) return page(v, o, html`<div class="wrap sec"><p class="lead">No runs yet. After the next dungeon or expedition, it shows up here.</p></div>${secret("its")}`);
-  return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}
+  return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}${ownBests(p.seen, p.standings)}
 ${s.killers.length ? html`<div class="wrap sec">${tape("What gets you")}${killed(s.killers)}</div>` : ""}${runList(p.runs, v, "Runs")}${secret("its")}`);
 }
 
@@ -141,9 +157,59 @@ export interface Guild { address: string; realm: string; name: string | null; ru
 export function guildPage(v: View, g: Guild): string {
   const name = g.name ?? "Guild", s = stats(g.runs.map((r) => ({ run: r.run, me: -1 }))), members = roster(g.runs.map((r) => r.run), name), o = { title: `${name} · FCON`, api: `/api/v1/guilds/${g.address}`, sample: g.runs.some((r) => r.sample), hero: plainHero(name, `Guild on ${g.realm}.`) };
   if (!g.runs.length) return page(v, o, html`<div class="wrap sec"><p class="lead">No guild runs yet. A run belongs here when more than half the group is from the guild.</p></div>${secret("its")}`);
-  return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}
+  return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}${ownBests(g.runs.map((r) => ({ run: r.run, me: -1 })))}
 ${s.killers.length ? html`<div class="wrap sec">${tape("What gets everyone")}${killed(s.killers)}</div>` : ""}
 <div class="wrap sec">${tape("Who was there")}<div class="crew">${members.map((m, i) => html`<div>${raw(figure({ cls: m.cls, name: m.name }, false, i, 64))}<span><b>${m.name}</b><small>${m.cls}, ${m.runs} ${plural(m.runs, "run")}</small></span></div>`)}</div></div>${runList(g.runs, v, "Runs with more than half the group from here")}${secret("its")}`);
+}
+
+/* ---------- everything that happened ---------- */
+export interface Events { run: Full; asked: Ask; attempt?: number; death?: number; found?: Found; query: string }
+const option = (value: string | number, text: string, on: boolean) => html`<option value="${value}"${on ? raw(" selected") : ""}>${text}</option>`;
+const field = (name: string, label: string, options: Html[]) => html`<label>${label}<select name="${name}">${options}</select></label>`;
+export function eventsPage(v: View, x: Events): string {
+  const { run: s, asked, found } = x, r = s.run, names = labels(r), a = x.attempt === undefined ? undefined : r.attempts[x.attempt], d = x.death === undefined ? undefined : r.deaths[x.death];
+  const title = d ? `Before the death at ${clock(d.t)}` : "What happened", what = d ? `${names[d.player]}, ${d.cause}${d.by === GROUND || d.by === UNKNOWN ? "" : `, ${d.by}`}.` : a ? `${a.boss}, attempt ${a.no}: ${outcome(a)}, ${clock(a.length)}.` : "The whole run.";
+  const hero = plainHero(title, `${r.place}. ${what}`), lines = found?.lines ?? [], start = d ? d.t : a ? a.start : 0, when = (t: number) => (d ? `${start - t < 0.05 ? "" : "−"}${Math.abs(t - start).toFixed(1)} s` : `${clock(Math.floor(t - start))}.${Math.floor(((t - start) * 10) % 10 + 1e-6)}`);
+  const abilities = [...new Set((a ? [a] : r.attempts).flatMap((q) => [...(q.detail?.did ?? []), ...(q.detail?.took ?? []), ...(q.detail?.stops ?? [])].map((u) => u.ability)))].sort((p, q) => p.localeCompare(q));
+  if (asked.ability && !abilities.includes(asked.ability)) abilities.unshift(asked.ability);
+  const sum = (kind: string) => lines.filter((l) => l.kind === kind).reduce((n, l) => n + (l.n ?? 0), 0), stopped = lines.reduce((n, l) => n + (l.stopped ?? 0), 0), first = lines.find((l) => l.health !== undefined);
+  const amount = (l: Found["lines"][number]) => (l.kind === "death" ? "Death" : l.kind === "interrupt" ? "Interrupted" : l.why ?? (l.kind === "healing" ? "+" : "") + whole(l.n ?? 0));
+  const notes = (l: Found["lines"][number]) => [...l.marks, l.stopped ? `${whole(l.stopped)} shielded` : "", l.over ? `${whole(l.over)} too much` : ""].filter(Boolean).join(", ");
+  return page(v, { title: `${title} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}/events?${x.query}`, hero }, html`<div class="wrap sec">
+${d ? html`<p class="lead">In the last ten seconds: ${whole(sum("taken"))} damage taken, ${whole(sum("healing"))} healing received${stopped ? html`, ${whole(stopped)} stopped by shields` : ""}.${first ? ` Health was at ${Math.round(first.health!)}%.` : ""}</p>` : html`<form class="ask" method="get" action="/run/${s.address}/events">${field("attempt", "Attempt", [option("", "The whole run", !a), ...r.attempts.map((q, i) => option(i + 1, `${i + 1}. ${shortName(q.boss)}, ${outcome(q)}`, i === x.attempt))])}
+${field("player", "Player", [option("", r.crowd ? "Everyone" : "The whole group", asked.player === undefined), ...names.map((n, i) => option(i + 1, n, i === asked.player))])}${field("kind", "What", [option("", "Everything", !asked.kind), ...Object.entries(KINDS).map(([k, t]) => option(k, t, k === asked.kind))])}
+${field("ability", "Ability", [option("", "All", asked.ability === undefined), ...abilities.map((n) => option(n, n, n === asked.ability))])}<button class="act ln">Show</button></form>`}
+${!found ? html`<p class="lead gap">The recording behind this run is gone. We keep it for a while only, and the results stay on the run's page.</p>` : lines.length ? html`<div class="nums ev">${table("", ["Time", "From", "Ability", "To", "Amount", "", "Health before"], lines.map((l) => [when(l.t), l.by, l.ability, l.to, html`<span class="k-${l.kind}">${amount(l)}</span>`, notes(l), l.health === undefined ? "" : `${Math.round(l.health)}%`]))}</div><p class="note tight">${d ? "Times count back from the death." : a ? "Times count from the pull." : "Times count from the start of the run."} Health is recorded about once a second, so it can be a moment old.</p>` : html`<p class="lead gap">${found.next ? `Nothing like that up to ${clock(found.searched - start)}.` : "Nothing like that here."}</p>`}
+${found?.next ? html`<p class="gap"><a class="act ln" href="/run/${s.address}/events?${x.query}${x.query ? "&" : ""}at=${found.next}">${lines.length ? "Next page" : "Keep looking"}</a></p>` : ""}<p class="gap note"><a href="/run/${s.address}${a ? `?attempt=${x.attempt! + 1}#attempts` : ""}">Back to the run</a></p></div>`);
+}
+
+/* ---------- rankings ---------- */
+export const rankingAt = (k: Same, more: Record<string, string | undefined> = {}) => "/rankings/board?" + new URLSearchParams(Object.entries({ realm: k.realm, place: k.place, difficulty: k.difficulty, players: String(k.players), version: k.version, ...more }).filter((x): x is [string, string] => x[1] !== undefined));
+const size = (k: Same) => `${k.difficulty}, ${groupSize(k.players)}`;
+export function rankingsPage(v: View, l: Listed[]): string {
+  // One row for each place, difficulty, and size. It leads to the newest version, and the older ones are listed there.
+  const rows = new Map<string, Listed>();
+  for (const x of l) { const k = [x.realm, x.place, x.difficulty, x.players].join("|"); if (!rows.has(k)) rows.set(k, x); }
+  return page(v, { title: "Rankings · FCON", tab: "rankings", api: "/api/v1/rankings", sample: l.length > 0 && l.every((x) => x.sample), hero: plainHero("Rankings", "The fastest and cleanest groups, and the hardest hitters. Public runs only.") }, html`<div class="wrap sec">${tape("Pick a place")}
+${[...rows.values()].map((x) => html`<a class="op rk" href="${rankingAt(x)}"><span><b>${x.place}</b><small>${size(x)}</small></span><span>${x.realm} ${x.version}${x.sample ? ", made up" : ""}</span><span class="r tn">${x.runs} ${plural(x.runs, "run")}<small>${shortDay(+x.latest, v.zone)}</small></span></a>`)}
+<p class="note">${rows.size ? "Each place, difficulty, group size, server, and version has rankings of its own. They're never mixed." : "Nothing here yet. It fills in with the first finished run that its group makes public."}</p></div>`);
+}
+
+export interface Board { same: Same; sample: boolean; versions: Listed[]; groups: Group[]; bosses: string[]; boss?: string; cls?: string; classes: string[]; damage: One[]; healing: One[] }
+/** Who it was: the guild, or the players' names. */
+const team = (g: Group) => g.guild ?? some(labels({ players: g.players } as Run), 5);
+export function boardPage(v: View, b: Board): string {
+  const k = b.same, hero = plainHero(k.place, `${size(k)}, on ${k.realm} ${k.version}.`), api = "/api/v1" + rankingAt(k, { boss: b.boss, class: b.cls });
+  const row = (n: number, name: string, about: string, share: number, text: string, to: string, at: Date, seed: number, color = "") => html`<a class="rank" href="/run/${to}"><span class="s">${n}</span><span><b>${name}</b><small>${about}${about ? ", " : ""}${shortDay(+at, v.zone)}</small></span>${pencilBar(share, text, seed, color)}</a>`;
+  const groups = (title: string, l: Group[], text: (n: number) => string) => (l.length ? html`<div class="board"><h3>${title}</h3>${l.map((g, i) => row(g.place, team(g), g.guild ? some(labels({ players: g.players } as Run), 5) : "", g.value === l.at(-1)!.value ? 1 : Math.max(0.02, g.value / l.at(-1)!.value), text(g.value), g.address, g.started_at, i))}</div>` : "");
+  const players = (title: string, l: One[], color: string) => (l.length ? html`<div class="board"><h3>${title}</h3>${l.map((p, i) => row(p.place, p.player.name ?? p.player.cls, `${p.player.cls}${p.player.role && p.player.role !== "Damage" ? `, ${p.player.role.toLowerCase()}` : ""}${p.player.guild ? `, ${p.player.guild}` : ""}`, p.value / l[0].value, short(p.value), p.address, p.started_at, i + 20, color))}${l[0].of > l.length ? html`<p class="note tight">The first ${l.length} of ${l[0].of}.</p>` : ""}</div>` : "");
+  const pick = (label: string, to: string, on: boolean) => html`<a href="${to}#players" data-soft${on ? raw(' aria-current="true"') : ""}><span>${label}</span></a>`, of = (kind: string, boss = "") => b.groups.filter((g) => g.kind === kind && g.boss === boss);
+  return page(v, { title: `${k.place} rankings · FCON`, tab: "rankings", sample: b.sample, api, hero }, html`<div class="wrap sec">
+${b.versions.length > 1 ? html`<div class="tabs one">${b.versions.map((x) => html`<a href="${rankingAt(x)}" data-soft${x.version === k.version ? raw(' aria-current="true"') : ""}><span>${x.version}<small>${x.runs} ${plural(x.runs, "run")}</small></span></a>`)}</div>` : ""}
+${tape("Groups")}<div class="boards">${groups("Fastest run", of("run"), clock)}${groups("Fewest deaths", of("deaths"), (n) => (n ? whole(n) : "None"))}${b.bosses.map((x) => groups(`Fastest: ${x}`, of("kill", x), clock))}</div></div>
+${b.boss ? html`<div class="wrap sec" id="players">${tape("Players")}<div class="tabs one">${b.bosses.map((x) => pick(shortName(x), rankingAt(k, { boss: x, class: b.cls }), x === b.boss))}</div><div class="tabs one">${pick("All classes", rankingAt(k, { boss: b.boss }), !b.cls)}${b.classes.map((c) => pick(c, rankingAt(k, { boss: b.boss, class: c }), c === b.cls))}</div>
+<div class="boards">${players("Damage per second", b.damage, "")}${players("Healing per second", b.healing, "var(--o)")}</div></div>` : ""}
+<div class="wrap"><p class="note">Each group and each player appears once, with their best. Only won fights and finished public runs count. Numbers say little about who interrupted, dodged, or kept the others alive, so look at the run as well.</p></div>`);
 }
 
 export const howPage = (v: View, keepDays: number) => page(v, { title: "How it works · FCON", tab: "how", hero: plainHero("How it works", "No game server is sending its runs here yet. This is how it works when one does.") }, html`<div class="wrap sec how">
@@ -153,5 +219,6 @@ ${tape("Boss loot")}<p>When your server sends loot, each boss attempt lists what
 ${tape("Names")}<p>Everyone who can open a run sees the character and guild names in it. They're the names your server sends, and FCON shows them as they come. Choose how you appear on your server’s site before you join a run. Changing your choice affects future runs only. Your character page can still connect runs under different names.</p>
 <p>The front page follows public runs live. Between live runs it plays recent copies with replacement names and IDs supplied by the game server. If none are available, it shows a made-up sample.</p>
 ${tape("What's kept")}<p><b>Sent here:</b> fights, damage, healing, health, deaths, the place, and character and guild names. <b>Never sent:</b> chat, account names, and email addresses.</p><p>We delete the recording behind a run after ${keepDays} days. The results on its page stay.</p>
-${tape("Comparing")}<p>There are no rankings. Two runs can only stand side by side when the place, the difficulty, the group size, the server, and its version are the same.</p>
+${tape("Comparing")}<p>Two runs can only stand side by side when the place, the difficulty, the group size, the server, and its version are the same. The same goes for the <a href="/rankings">rankings</a>.</p>
+${tape("Rankings")}<p>Only public runs count, and each group and each player is listed once, with their best. A run that's made private again leaves the rankings at once. Names are the ones from that run, so whoever was anonymous then stays anonymous here.</p><p>World bosses aren't ranked, because the crowd is never the same size twice. Runs with something missing aren't either.</p>
 ${tape("For other sites and servers")}<p>Every page has the same content as JSON, linked at its bottom. If you run a WildStar server, any language will do for sending runs here: <a href="/protocol/README.md">read the protocol</a>.</p><p class="note"></p></div>`);

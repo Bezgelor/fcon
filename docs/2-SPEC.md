@@ -153,7 +153,8 @@ reports.")
 ## Trust and fairness
 
 - A run says which server recorded it. FCON reads only from servers that were added by hand.
-- **No rankings in the first version.** Each server project vouches for its own runs only.
+- **Rankings compare like with like:** the same server, version, place, difficulty, and group size. Public runs only, and everyone once with their best.
+  World bosses, copies for the front page, and runs with something missing stay out. Each server project vouches for its own runs only.
 - Runs on different servers or versions are never compared.
 
 ## Where it lives
@@ -200,7 +201,6 @@ To run it: one small web service, one database, and backups.
   [the feasibility page](1-FEASIBILITY.md) and [the group test plan](3-GROUP-TEST.md). A plugin would also need new abilities in DRED and a DRED release.
 - More drawn maps, picked by what players run most. Adventures, and larger groups if they come.
 - **For Bezgelor:** deaths per boss, fight length, and boss abilities that never hit anyone.
-- Rankings, only within one server and version.
 
 ## Risks
 

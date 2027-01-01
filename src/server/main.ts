@@ -10,6 +10,7 @@ if (config.demo) await db.addServer("Sample", "Sample", { sample: true, key: DEM
 const safely = (name: string, work: () => Promise<void>) => () => void work().catch((e) => console.error(name, e.message));
 const tidy = safely("tidy:", () => db.tidy());
 const look = safely("servers:", () => readers.look()), clocks = [setInterval(tidy, 3600_000), setInterval(safely("sweep:", () => live.sweep()), 30_000), setInterval(look, 30_000)];
-tidy(); look();
+const stop = new AbortController();
+tidy(); look(); safely("older runs:", () => live.catchUp(stop.signal))();
 const server = makeApp(config, db, live).listen(config.port, config.host, (e?: Error) => { if (e) throw e; console.log(`FCON is at ${config.baseUrl}`); });
-for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => { clocks.forEach(clearInterval); server.close(() => void readers.stop().then(() => db.close()).then(() => process.exit(0))); setTimeout(() => server.closeAllConnections(), 1500).unref(); setTimeout(() => process.exit(1), 8000).unref(); });
+for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => { clocks.forEach(clearInterval); stop.abort(); server.close(() => void readers.stop().then(() => db.close()).then(() => process.exit(0))); setTimeout(() => server.closeAllConnections(), 1500).unref(); setTimeout(() => process.exit(1), 8000).unref(); });

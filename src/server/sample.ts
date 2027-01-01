@@ -19,7 +19,7 @@ export function stream(m: Made, started: number): Event[] {
   const say = (t: number, e: string, rest: object = {}) => later.push({ t: Math.round(t * 1000), e, ...rest }), p = (s: number) => `p${s + 1}`;
   const ab = (name: string) => { if (!abilities.has(name)) { abilities.set(name, 1000 + abilities.size); first.push({ t: 0, e: "ability", id: 1000 + abilities.size - 1, name }); } return abilities.get(name)!; };
   const pick = (l: [string, number][]) => { let n = r() * l.reduce((a, x) => a + x[1], 0); return (l.find((x) => (n -= x[1]) < 0) ?? l[0])[0]; };
-  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "health", "loot"] });
+  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "interrupt", "health", "loot"] });
   if (m.guild) first.push({ t: 0, e: "guild", id: "g1", who: "sample-paper-tigers", name: "Paper Tigers" });
   m.group.forEach(([cls, role,,, name], i) => first.push({ t: 0, e: "player", id: p(i), class: cls, role, ...(i ? {} : { leader: true }), ...(name ? { who: id(name), name, ...(m.guild ? { guild: "g1" } : {}) } : {}) }));
   if (m.public) first.push({ t: 0, e: "public", on: true });
@@ -45,6 +45,7 @@ export function stream(m: Made, started: number): Event[] {
       if (r() < 0.08) say(t, "miss", { from: unit, to: p(s), ability: ab(what), why: "deflect" });
       else say(t, "hit", { from: unit, to: p(s), ability: ab(what), n: Math.round(((mine * 1.1) / f.for) * (0.7 + r() * 0.6) + 50), shield: Math.round(r() * 300) });
     }
+    for (let t = f.at + 17, i = 1; t < end; t += 24, i++) { const s = all[(i * 2) % all.length]; if (alive(s, t)) say(t, "interrupt", { from: p(s), to: unit, ability: ab(own[i % Math.max(1, own.length)] ?? "Strike") }); }
     for (const [after, s, name] of f.dead) { const t = f.at + after; say(t - 0.01, "hit", { from: unit, to: p(s), ability: ab(name), n: Math.round(3000 + r() * 6000), over: Math.round(r() * 900) }); say(t, "death", { id: p(s), by: unit, ability: ab(name) }); deadAt.push([t, s]); }
     say(end, "over", { fight: n + 1, result: f.left ? "wiped" : "won", left: f.left });
     if (!f.left) say(end, "loot", { fight: n + 1, boss: unit, drop: `d${n + 1}`, item: 900001 + n, name: ["Comet Boots", "Orbit Ring", "Starfall Gloves"][n % 3], count: 1, to: p(n % m.group.length) });
@@ -92,3 +93,16 @@ export const MADE: Made[] = [
   { seed: 41, public: true, place: "Outpost M-13", world: 1319, daysAgo: 1.2, length: 1124, group: [["warrior", "damage", 1, 0.3, "Huck Ironside"]], fights: [fight("The Night Watchman", 300, 74, 35, [[74, 0, "Lights Out"]], 80_000), fight("The Night Watchman", 480, 95, 0, [], 80_000), fight("Station Cook", 760, 88, 12, [[88, 0, "Hot Soup"]], 110_000), fight("Station Cook", 940, 140, 0, [], 110_000)] },
   { seed: 44, public: true, place: "Infestation", world: 1232, daysAgo: 0.4, length: 948, group: [["medic", "damage", 1, 0.5, "Marla Finch"]], fights: [fight("Mother of All Bugs", 700, 150, 0, [], 120_000)] },
 ];
+
+/** Other made-up groups, so the rankings have someone to rank. */
+export const GROUPS: Member[][] = [
+  FIVE,
+  [["engineer", "tank", 0.17, 0.04, "Ada Brisk"], ["esper", "healer", 0.08, 0.84, "Milo Tarn"], ["warrior", "damage", 0.28, 0.01, "Greta Holt"], ["spellslinger", "damage", 0.25, 0.06, "Felix Ward"], ["medic", "damage", 0.22, 0.05, "Nadia Crane"]],
+  [["stalker", "tank", 0.18, 0.05, "Silas Reed"], ["spellslinger", "healer", 0.05, 0.88, "Ivy Lark"], ["engineer", "damage", 0.29, 0.01, "Boris Kettle"], ["esper", "damage", 0.24, 0.05, "June Abbot"], ["stalker", "damage", 0.24, 0.01, "Rex Dunmore"]],
+  [["warrior", "tank", 0.14, 0.05, "Pearl Stone"], ["medic", "healer", 0.07, 0.86, "Oscar Finley"], ["spellslinger", "damage", 0.33, 0.01, "Wren Castle"], ["medic", "damage", 0.21, 0.07, "Hugo Vance"], ["warrior", "damage", 0.25, 0.01, "Lena Marsh"]],
+];
+/** The same made-up run with another group. Only the first group has a guild. */
+export const by = (m: Made, group: number): Made => (m.group.length === 5 ? { ...m, group: GROUPS[group % GROUPS.length], guild: group % GROUPS.length === 0 } : m);
+/** The same run a little slower or faster, with the first death in a won fight left out. */
+const paced = (m: Made, by: number): Made => ({ ...m, length: Math.round(m.length * by), falls: m.falls?.map(([at, s]) => [at * by, s]), fights: m.fights.map((f) => ({ ...f, at: f.at * by, for: f.for * by, dead: (f.left ? f.dead : f.dead.slice(1)).map(([after, s, what]) => [after * by, s, what]) })) });
+MADE.push(...([[1, 1, 4.1, 0.97], [2, 2, 3.2, 1.04], [0, 3, 6.6, 1.08], [1, 2, 8.3, 0.93], [2, 1, 7.4, 0.9]] as const).map(([i, g, daysAgo, pace]) => ({ ...paced(by(MADE[i], g), pace), seed: 60 + g * 10 + i, daysAgo })));

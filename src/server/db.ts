@@ -4,6 +4,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import pg from "pg";
 import type { RunBuilder } from "../lib/build.ts";
 import { marks, RULES, type Kind } from "../lib/marks.ts";
+import type { Curves } from "../lib/curves.ts";
 import type { Player, Run, Words } from "../lib/types.ts";
 
 export interface Server { id: string; realm: string; project: string }
@@ -89,7 +90,7 @@ export class Store {
       b.isPublic = undefined;
       await c.query("INSERT INTO batches (run_id, n, body, t0, t1) VALUES ($1, $2, $3, $4, $5)", [id, n, gzipSync(text), ...span(text)]);
       if (who) await this.who(c, server, id, b);
-      if (b.over) await this.mark(c, id, run, b.words());
+      if (b.over) await this.mark(c, id, run, b.words(), graphs(b, run));
       return { id, address };
     });
   }
@@ -104,12 +105,13 @@ export class Store {
     for (const [who, n] of count) if (n * 2 > all.length) await c.query("INSERT INTO run_guilds (run_id, guild_id) VALUES ($1, $2)", [run, (await this.guild(server, who, names.get(who), c)).id]);
   }
   /** The server went quiet, or sent something broken. */
-  async closeRun(id: string, run: Run | null, words?: Words): Promise<void> {
+  async closeRun(id: string, run: Run | null, words?: Words, over?: Curves[]): Promise<void> {
     if (!run) return void await this.pool.query("DELETE FROM runs WHERE id = $1", [id]);
-    await this.all(async (c) => { if ((await c.query("UPDATE runs SET state = 'cut', run = $2 WHERE id = $1 AND state = 'live'", [id, JSON.stringify(run)])).rowCount) await this.mark(c, id, run, words); });
+    await this.all(async (c) => { if ((await c.query("UPDATE runs SET state = 'cut', run = $2 WHERE id = $1 AND state = 'live'", [id, JSON.stringify(run)])).rowCount) await this.mark(c, id, run, words, over); });
   }
-  /** What a finished run can be ranked by, and the names its recording needs. */
-  private async mark(c: pg.PoolClient, id: string, run: Run, words?: Words): Promise<void> {
+  /** What a finished run can be ranked by, the names its recording needs, and its fights over time. */
+  private async mark(c: pg.PoolClient, id: string, run: Run, words?: Words, over?: Curves[]): Promise<void> {
+    if (over) { await c.query("DELETE FROM graphs WHERE run_id = $1", [id]); for (const [i, x] of over.entries()) await c.query("INSERT INTO graphs (run_id, attempt, body) VALUES ($1, $2, $3)", [id, i, gzipSync(JSON.stringify(x))]); }
     await c.query("DELETE FROM marks WHERE run_id = $1", [id]);
     await c.query(`INSERT INTO marks (run_id, kind, attempt, slot, boss, cls, value, tie)
       SELECT $1, kind, attempt, slot, boss, cls, value, tie FROM jsonb_to_recordset($2::jsonb) AS x(kind text, attempt int, slot int, boss text, cls text, value float8, tie float8)`, [id, JSON.stringify(marks(run))]);
@@ -118,13 +120,14 @@ export class Store {
   /** Finished runs from before the rules we have now. */
   async unmarked(limit = 20): Promise<Row[]> { return (await this.pool.query(`${ROW} WHERE r.state <> 'live' AND r.marked < $1 ORDER BY r.id LIMIT $2`, [RULES, limit])).rows; }
   /** A run that was worked out again from its whole recording, or only marked when that's gone. */
-  async again(id: string, run: Run, words?: Words, texts: string[] = []): Promise<void> {
+  async again(id: string, run: Run, words?: Words, texts: string[] = [], over?: Curves[]): Promise<void> {
     await this.all(async (c) => {
       for (const [n, text] of texts.entries()) await c.query("UPDATE batches SET t0 = $3, t1 = $4 WHERE run_id = $1 AND n = $2", [id, n, ...span(text)]);
       if (words) await c.query("UPDATE runs SET run = $2 WHERE id = $1", [id, JSON.stringify(run)]);
-      await this.mark(c, id, run, words);
+      await this.mark(c, id, run, words, over);
     });
   }
+  async graph(run: string, attempt: number): Promise<Curves | undefined> { const x = (await this.pool.query("SELECT body FROM graphs WHERE run_id = $1 AND attempt = $2", [run, attempt])).rows[0]; return x && JSON.parse(gunzipSync(x.body).toString()); }
   async wordsOf(id: string): Promise<Words | null> { return (await this.pool.query("SELECT words FROM runs WHERE id = $1", [id])).rows[0]?.words ?? null; }
   /** A few batches of a recording, from batch `n` on, that have something between two moments (in seconds). */
   async recording(run: string, n: number, from: number, until: number, limit: number): Promise<{ n: number; text: string }[]> {
@@ -207,6 +210,8 @@ export class Store {
     await this.pool.query("DELETE FROM batches b USING runs r WHERE r.id = b.run_id AND r.state <> 'live' AND b.created_at < now() - make_interval(days => $1)", [KEEP_DAYS]);
   }
 }
+/** Every fight over time. */
+export const graphs = (b: RunBuilder, run: Run): Curves[] => run.attempts.flatMap((_, i) => b.curves(i) ?? []);
 /** The first and last moment in a batch, in milliseconds from the start of the run. Its lines are in order. */
 function span(text: string): [number, number] {
   const lines = text.split("\n").filter(Boolean);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bare, BadStream, MOST_PLAYERS, RunBuilder, type Event } from "../src/lib/build.ts";
+import { between, full, lane, rates, ruler, Tape } from "../src/lib/curves.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
 import { ago, grow, more, runAt } from "../src/lib/play.ts";
@@ -79,6 +80,31 @@ test("attempts added up", () => {
   const reset = build([...START, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 9000, e: "over", fight: 1, result: "reset", left: 50 }]).run(); assert.ok(together(reset, "all")); assert.equal(together(reset, "failed"), undefined);
   // From before these lists were kept.
   for (const a of r.attempts) for (const d of [a.detail!]) { delete d.to; for (const u of d.did) { delete u.multis; delete u.missed; } } assert.equal(together(r, "all")!.detail!.to, undefined); assert.doesNotMatch(JSON.stringify(together(r, "all")), /null|NaN/);
+});
+
+test("a fight over time adds up to the fight, however long it is", () => {
+  for (let i = 0; i < MADE.length; i++) {
+    const b = build(stream(MADE[i], NOW)), r = b.run();
+    r.attempts.forEach((a, n) => {
+      const c = b.curves(n)!, size = c.everyone.damage.length; assert.equal(c.start, a.start); assert.equal(c.length, a.length); assert.ok(size <= 240 && size * c.step >= a.length && (size - 1) * c.step <= a.length, `${size} steps of ${c.step}`);
+      for (const k of ["damage", "healing", "taken"] as const) {
+        near(sum(c.everyone[k]), sum(a[k])); const crowd = r.players.length > 12; if (crowd) assert.equal(c.players.length, 12);
+        for (const p of c.players) { assert.equal(p[k].length, size); near(sum(p[k]), a[k][p.player]); const own = c.abilities.filter((x) => x.player === p.player && x.kind === k); near(sum(own.map((x) => x.total)), a[k][p.player]); for (const x of own) { near(sum(full(x, size)), x.total); assert.equal(full(x, size).length, size); } }
+      }
+    });
+    assert.equal(b.curves(r.attempts.length), undefined);
+  }
+});
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.01, `${a} isn't ${b}`);
+
+test("steps get longer with the fight, and a part of it has only what happened then", () => {
+  const t = new Tape(); for (let s = 0; s < 1000; s++) t.add("damage", 0, "Shot", undefined, s, 1); t.add("taken", 1, "Fire", "A dragon", 999.9, 7); t.add("taken", 1, "Fire", "A dragon", 2, 0);
+  const c = t.curves(50, 1000, [0]); assert.equal(c.step, 8); assert.deepEqual([c.everyone.damage.length, new Set(c.everyone.damage).size], [125, 1]); assert.equal(c.everyone.taken[124], 7); assert.deepEqual(c.abilities.map((x) => x.ability), ["Shot"], "only those we draw");
+  assert.equal(between(c.everyone.damage, 8, 0, 1000), 1000); assert.equal(between(c.everyone.damage, 8, 80, 160), 80); assert.equal(between([1, 2, 3], 1, 1, 2.5), 5, "the last step counts as a whole");
+  for (const v of rates(c.everyone.damage, 8, 1000)) near(v, 1);
+  const quiet = new Tape().curves(0, 0, [0]); assert.deepEqual(quiet.everyone, { damage: [0], healing: [0], taken: [0] }); assert.deepEqual(rates([0], 1, 0), [0]);
+  const going = build([...START, { t: 1000, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 2500, e: "hit", from: "p1", to: "u1", ability: 7, n: 100 }, { t: 4000, e: "beat" }]).curves(0)!; assert.deepEqual([going.length, going.everyone.damage], [3, [0, 100, 0]]); assert.equal(going.abilities[0].from, 1);
+  for (const w of [60, 320, 900, 2400]) for (const l of [[], [[0, 0]], [[0.5, 9]], c.everyone.damage.map((n, i) => [i * 8, n])] as [number, number][][]) for (const s of [lane(l, w, 54, { length: 1000, top: 9, color: "red", seed: 1, deaths: [0, 1000] }), ruler(w, 1000), ruler(w, 3)]) assert.doesNotMatch(s, /NaN|undefined|Infinity/);
 });
 
 test("streams that make no sense are turned away", () => {

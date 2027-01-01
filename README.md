@@ -32,6 +32,7 @@ The tests create a database of their own there and drop it at the end. Without t
 | `src/server/feed.ts` | Reads the feeds of all servers |
 | `src/lib/build.ts` | Turns events into a run, a few events at a time |
 | `src/lib/play.ts` | A run at any moment, what a live page gets, and a run without names for the front page |
+| `src/lib/curves.ts` | One fight over time, for its graphs |
 | `src/lib/fight.ts` | One fight, blow by blow, and who does what in it |
 | `src/lib` | The rest: the sentences, the numbers, and the drawings. No server or browser code, so both use the same files |
 | `src/server/live.ts` | The runs that are going on, and who's watching |
@@ -56,6 +57,8 @@ No key is needed to read, and other websites may read it from a browser.
 | | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more` and `beats`, then `over` |
 | `/run/{id}?sum=won` | `/api/v1/runs/{id}/totals?sum=won`: attempts added up. `sum` is `all`, `won`, or `failed`, and `boss` narrows it to one, counted from 1 |
 | | `/api/v1/runs/{id}/fights/{number}`: one finished fight, blow by blow |
+| `/run/{id}?attempt=2&show=healing&player=1&from=20&to=40` | `/api/v1/runs/{id}/graphs/{number}`: one fight over time, for each player and ability. Each list has one number for every `step` seconds, from the pull on |
+| `/run/{id}/events?attempt=2` | `/api/v1/runs/{id}/events?attempt=2`: everything that happened, 200 at a time. Narrow it with `player`, `kind`, `ability`, `from`, and `to` |
 | `/run/{id}/compare?with={id}` | `/api/v1/runs/{id}/compare?with={id}` |
 | `/player/{id}` | `/api/v1/players/{id}` |
 | `/guild/{id}` | `/api/v1/guilds/{id}` |

@@ -129,6 +129,7 @@ export function runPage(v: View, s: Full, asked: number | undefined, of?: Of): s
   const one = a && html`${r.live || a.going ? "" : html`<div class="fv sheet own" data-fight hidden></div><p><button type="button" class="act ln" data-watch="/api/v1/runs/${s.address}/fights/${at + 1}" data-attempt="${at}">Watch this fight</button></p>`}
 <div class="att"><div class="boss">${raw(bossPanel(a.boss, a.won, a.left))}<div><h3>${a.boss}, attempt ${a.no}</h3><p class="h wx">${remark(r, at)}</p></div></div>
 <div>${bars(a, (i) => here.some((d) => d.player === i))}</div></div>
+${hits || heals ? html`${tape("Over time")}<div class="ov" data-over="/api/v1/runs/${s.address}/graphs/${at + 1}" data-attempt="${at + 1}" data-going="${a.going ? 1 : ""}" data-events="/run/${s.address}/events?attempt=${at + 1}"></div>` : ""}
 ${bossLoot(a, who)}
 <details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${a.boss}, attempt ${a.no}, ${clock(a.length)}</h3>
 ${exact(r, single(r, at), who)}
@@ -199,12 +200,12 @@ ${s.killers.length ? html`<div class="wrap sec">${tape("What gets everyone")}${k
 }
 
 /* ---------- everything that happened ---------- */
-export interface Events { run: Full; asked: Ask; attempt?: number; death?: number; found?: Found; query: string }
+export interface Events { run: Full; asked: Ask; attempt?: number; death?: number; /** A part of the attempt, in seconds from the pull. */ stretch?: [number, number]; found?: Found; query: string }
 const option = (value: string | number, text: string, on: boolean) => html`<option value="${value}"${on ? raw(" selected") : ""}>${text}</option>`;
 const field = (name: string, label: string, options: Html[]) => html`<label>${label}<select name="${name}">${options}</select></label>`;
 export function eventsPage(v: View, x: Events): string {
   const { run: s, asked, found } = x, r = s.run, names = labels(r), a = x.attempt === undefined ? undefined : r.attempts[x.attempt], d = x.death === undefined ? undefined : r.deaths[x.death];
-  const title = d ? `Before the death at ${clock(d.t)}` : "What happened", what = d ? `${names[d.player]}, ${d.cause}${d.by === GROUND || d.by === UNKNOWN ? "" : `, ${d.by}`}.` : a ? `${a.boss}, attempt ${a.no}: ${outcome(a)}, ${clock(a.length)}.` : "The whole run.";
+  const title = d ? `Before the death at ${clock(d.t)}` : "What happened", what = d ? `${names[d.player]}, ${d.cause}${d.by === GROUND || d.by === UNKNOWN ? "" : `, ${d.by}`}.` : a ? `${a.boss}, attempt ${a.no}: ${outcome(a)}, ${x.stretch ? `from ${clock(x.stretch[0])} to ${clock(x.stretch[1])}` : clock(a.length)}.` : "The whole run.";
   const hero = plainHero(title, `${r.place}. ${what}`), lines = found?.lines ?? [], start = d ? d.t : a ? a.start : 0, when = (t: number) => (d ? `${start - t < 0.05 ? "" : "−"}${Math.abs(t - start).toFixed(1)} s` : `${clock(Math.floor(t - start))}.${Math.floor(((t - start) * 10) % 10 + 1e-6)}`);
   const abilities = [...new Set((a ? [a] : r.attempts).flatMap((q) => [...(q.detail?.did ?? []), ...(q.detail?.took ?? []), ...(q.detail?.stops ?? [])].map((u) => u.ability)))].sort((p, q) => p.localeCompare(q));
   if (asked.ability && !abilities.includes(asked.ability)) abilities.unshift(asked.ability);
@@ -212,9 +213,9 @@ export function eventsPage(v: View, x: Events): string {
   const amount = (l: Found["lines"][number]) => (l.kind === "death" ? "Death" : l.kind === "interrupt" ? "Interrupted" : l.why ?? (l.kind === "healing" ? "+" : "") + whole(l.n ?? 0));
   const notes = (l: Found["lines"][number]) => [...l.marks, l.stopped ? `${whole(l.stopped)} shielded` : "", l.over ? `${whole(l.over)} too much` : ""].filter(Boolean).join(", ");
   return page(v, { title: `${title} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}/events?${x.query}`, hero }, html`<div class="wrap sec">
-${d ? html`<p class="lead">In the last ten seconds: ${whole(sum("taken"))} damage taken, ${whole(sum("healing"))} healing received${stopped ? html`, ${whole(stopped)} stopped by shields` : ""}.${first ? ` Health was at ${Math.round(first.health!)}%.` : ""}</p>` : html`<form class="ask" method="get" action="/run/${s.address}/events">${field("attempt", "Attempt", [option("", "The whole run", !a), ...r.attempts.map((q, i) => option(i + 1, `${i + 1}. ${shortName(q.boss)}, ${outcome(q)}`, i === x.attempt))])}
+${d ? html`<p class="lead">In the last ten seconds: ${whole(sum("taken"))} damage taken, ${whole(sum("healing"))} healing received${stopped ? html`, ${whole(stopped)} stopped by shields` : ""}.${first ? ` Health was at ${Math.round(first.health!)}%.` : ""}</p>` : html`<form class="ask" method="get" action="/run/${s.address}/events">${x.stretch ? html`<input type="hidden" name="from" value="${x.stretch[0]}"><input type="hidden" name="to" value="${x.stretch[1]}">` : ""}${field("attempt", "Attempt", [option("", "The whole run", !a), ...r.attempts.map((q, i) => option(i + 1, `${i + 1}. ${shortName(q.boss)}, ${outcome(q)}`, i === x.attempt))])}
 ${field("player", "Player", [option("", r.crowd ? "Everyone" : "The whole group", asked.player === undefined), ...names.map((n, i) => option(i + 1, n, i === asked.player))])}${field("kind", "What", [option("", "Everything", !asked.kind), ...Object.entries(KINDS).map(([k, t]) => option(k, t, k === asked.kind))])}
-${field("ability", "Ability", [option("", "All", asked.ability === undefined), ...abilities.map((n) => option(n, n, n === asked.ability))])}<button class="act ln">Show</button></form>`}
+${field("ability", "Ability", [option("", "All", asked.ability === undefined), ...abilities.map((n) => option(n, n, n === asked.ability))])}<button class="act ln">Show</button></form>${x.stretch ? html`<p class="gap"><a href="/run/${s.address}/events?attempt=${x.attempt! + 1}">Show the whole attempt</a></p>` : ""}`}
 ${!found ? html`<p class="lead gap">The recording behind this run is gone. We keep it for a while only, and the results stay on the run's page.</p>` : lines.length ? html`<div class="nums ev">${table("", ["Time", "From", "Ability", "To", "Amount", "", "Health before"], lines.map((l) => [when(l.t), l.by, l.ability, l.to, html`<span class="k-${l.kind}">${amount(l)}</span>`, notes(l), l.health === undefined ? "" : `${Math.round(l.health)}%`]))}</div><p class="note tight">${d ? "Times count back from the death." : a ? "Times count from the pull." : "Times count from the start of the run."} Health is recorded about once a second, so it can be a moment old.</p>` : html`<p class="lead gap">${found.next ? `Nothing like that up to ${clock(found.searched - start)}.` : "Nothing like that here."}</p>`}
 ${found?.next ? html`<p class="gap"><a class="act ln" href="/run/${s.address}/events?${x.query}${x.query ? "&" : ""}at=${found.next}">${lines.length ? "Next page" : "Keep looking"}</a></p>` : ""}<p class="gap note"><a href="/run/${s.address}${a ? `?attempt=${x.attempt! + 1}#attempts` : ""}">Back to the run</a></p></div>`);
 }

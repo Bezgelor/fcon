@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.8.0 (January 1, 2027)
+
+See when it happened
+
+- Each attempt has graphs over time: damage, healing, and damage taken, with a line for every player, the boss's health, and a cross for every death.
+- Choose a player's name to see the same for each of their abilities, or for everything that hit them.
+- Drag across the lines to look at one part of the fight. The numbers beside them are for that part only, one link leads to everything that happened in it, and the page's address brings others to the same spot.
+- The graphs grow while a fight is going on. Runs from the last 90 days have them, too.
+
 ## 0.7.0 (January 1, 2027)
 
 See where the damage and healing went

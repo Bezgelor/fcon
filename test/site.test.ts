@@ -351,6 +351,26 @@ test("damage by target, and attempts added up", { skip }, async () => {
   for (const q of ["sum=x", "sum=won&boss=9", "sum=won&sum=all"]) assert.equal((await get(`${api}/totals?${q}`)).status, 404); assert.equal((await get(`/api/v1/runs/${randomUUID()}/totals`)).status, 404);
 });
 
+test("one fight over time: while it goes on, later, and after the recording is gone", { skip }, async () => {
+  const id = randomUUID(), l = hide(old(0)), mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, api = `/api/v1/runs/${id}`, total = (n: number[]) => Math.round(n.reduce((a, b) => a + b, 0));
+  await batch(id, 0, l.slice(0, mid)); const going = await json(`${api}/graphs/2`); assert.ok(going.live && going.lines.length === 5); assert.match(await text(`/run/${id}?attempt=2`), /data-over="[^"]+\/graphs\/2" data-attempt="2" data-going="1"/);
+  await stop(); await start(); assert.deepEqual(await json(`${api}/graphs/2`), going, "the same after a restart"); await batch(id, 1, l.slice(mid));
+  const run = await json(api), all = await Promise.all(run.attempts.map((a: any) => json(new URL(a.graphs).pathname)));
+  all.forEach((g, i) => { const a = run.attempts[i]; assert.equal(g.attempt, i + 1); assert.equal(g.boss, a.boss); for (const p of g.lines) for (const k of ["damage", "healing", "taken"]) assert.equal(total(p[k]), Math.round(a[k][p.player])); assert.equal(g.deaths.length, run.deaths.filter((d: any) => d.attempt === i).length); });
+  for (const x of ["0", "9", "x", "-1", "1.5"]) assert.equal((await get(`${api}/graphs/${x}`)).status, 404, x); assert.equal((await get(`/api/v1/runs/${randomUUID()}/graphs/1`)).status, 404); assert.doesNotMatch(JSON.stringify(all), /sample-/);
+  const row = (await db.at(id))!, q = (s: string) => db.pool.query(s, [row.id]), want = async () => assert.deepEqual(await json(`${api}/graphs/2`), all[1]);
+  await q("DELETE FROM graphs WHERE run_id = $1"); await q("UPDATE runs SET marked = 2 WHERE id = $1"); assert.equal((await get(`${api}/graphs/2`)).status, 404); await live.catchUp(); await want();
+  await q("DELETE FROM batches WHERE run_id = $1"); await q("UPDATE runs SET marked = 0 WHERE id = $1"); await live.catchUp(); await want();
+});
+
+test("everything that happened in one part of an attempt", { skip }, async () => {
+  const id = randomUUID(); await batch(id, 0, old(0)); const api = `/api/v1/runs/${id}/events`, run = await json(`/api/v1/runs/${id}`), pull = run.attempts[1].start;
+  const some = await json(`${api}?attempt=2&from=20&to=25`); assert.ok(some.events.length > 5); assert.ok(some.events.every((e: any) => e.t >= pull + 20 && e.t <= pull + 25)); assert.ok(!some.next || /from=20&to=25/.test(some.next));
+  const page = await text(`/run/${id}/events?attempt=2&from=20&to=25`); assert.match(page, /from 0:20 to 0:25/); assert.match(page, /name="from" value="20"/); assert.match(page, /Show the whole attempt/);
+  const whole = (await json(`${api}?attempt=2`)).events; for (const x of ["from=25&to=20", "from=x&to=9", "from=5", "from=-1&to=5", "from=99999&to=99999", "from=1&from=2&to=5"]) assert.deepEqual((await json(`${api}?attempt=2&${x}`)).events, whole, x);
+  assert.deepEqual((await json(`${api}?from=5&to=6`)).events, (await json(api)).events, "only within an attempt");
+});
+
 test("the pretend server, and pages that say it's made up", { skip }, async () => {
   const g = await game("Sample", true); await seed(g.feed);
   const id = await play(g.feed, MADE[3], Infinity); await read(g); const page = await text(`/run/${id}`); g.http.closeAllConnections(); g.http.close(); assert.match(page, /made up/); assert.match(page, /Not finished/); assert.match(page, /Name hidden/);

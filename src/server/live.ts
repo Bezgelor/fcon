@@ -3,7 +3,8 @@ import { AFTER, cast, Film, showing, SHOWN, type Reel1 } from "../lib/fight.ts";
 import { ago, FIGHT, more, reel, type Reel } from "../lib/play.ts";
 import type { Run, Words } from "../lib/types.ts";
 import { readBatch, wrong } from "./check.ts";
-import type { Row, Server, Store } from "./db.ts";
+import type { Curves } from "../lib/curves.ts";
+import { graphs, type Row, type Server, type Store } from "./db.ts";
 import { MADE, stream } from "./sample.ts";
 
 /** What a page gets while it's open: the whole run once, then only what's new. */
@@ -97,7 +98,7 @@ export class Live {
     o.b.cut();
     let run: Run | null = null;
     try { run = o.b.run(); } catch { /* It never had a player. */ }
-    await this.db.closeRun(o.id, run, o.b.words());
+    await this.db.closeRun(o.id, run, o.b.words(), run ? graphs(o.b, run) : undefined);
     this.open.delete(k);
     for (const tell of watchers.keys()) tell("over", {});
   }
@@ -115,7 +116,8 @@ export class Live {
         for (const text of texts) for (const e of readBatch(text)) b.push(e);
         if (!b.over) b.cut();
       } catch (x) { if (!(x instanceof BadStream)) throw x; b = undefined; }
-      await this.db.again(row.id, b?.run() ?? row.run!, b?.words(), b ? texts : []);
+      const run = b?.run() ?? row.run!;
+      await this.db.again(row.id, run, b?.words(), b ? texts : [], b && graphs(b, run));
     }
   }
   /** The names a run's recording needs, or nothing when they're gone. */
@@ -162,6 +164,9 @@ export class Live {
   }
   /** The run on a page: finished ones from the database, live ones from memory. */
   async full<T extends Row>(row: T): Promise<T & { run: Run }> { return { ...row, run: row.run ?? (await this.load(row)).b.run() }; }
+
+  /** One fight over time, also while it goes on. Nothing when it was over before we kept this and the recording is gone. */
+  async graph(row: Row, n: number): Promise<Curves | undefined> { return row.state === "live" ? (await this.load(row)).b.curves(n) : this.db.graph(row.id, n); }
 
   /** One fight of a run, blow by blow. Nothing when its recording is gone. */
   async fight(row: Row & { run: Run }, n: number): Promise<Reel1 | undefined> {

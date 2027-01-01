@@ -89,12 +89,12 @@ export function makeApp(c: Config, db: Store, live: Live) {
     const s = await run(String(req.params.a));
     if (!s) return undefined;
     const q = req.query, r = s.run, among = (x: unknown, n: number) => (typeof x === "string" && /^\d{1,4}$/.test(x) && Number(x) >= 1 && Number(x) <= n ? Number(x) - 1 : undefined), text = (x: unknown) => (typeof x === "string" && x && x.length <= 200 ? x : undefined);
-    const death = among(q.death, r.deaths.length), attempt = death === undefined ? among(q.attempt, r.attempts.length) : undefined, a = attempt === undefined ? undefined : r.attempts[attempt], d = death === undefined ? undefined : r.deaths[death];
+    const death = among(q.death, r.deaths.length), attempt = death === undefined ? among(q.attempt, r.attempts.length) : undefined, a = attempt === undefined ? undefined : r.attempts[attempt], [since, till] = a ? stretch(q, a.length) : [], d = death === undefined ? undefined : r.deaths[death];
     const player = among(q.player, r.players.length), kind = text(q.kind) && Object.hasOwn(KINDS, String(q.kind)) ? (q.kind as Kind) : undefined, ability = text(q.ability);
-    const asked: Ask = { ...(d ? { from: Math.max(0, d.t - 10), until: d.t, to: d.player } : { from: a?.start ?? 0, until: a ? a.start + a.length : r.length, player, kind, ability }), at: text(q.at) };
-    const query = new URLSearchParams(Object.entries(d ? { death: death! + 1 } : { attempt: attempt === undefined ? undefined : attempt + 1, player: player === undefined ? undefined : player + 1, kind, ability }).flatMap(([k, x]) => (x === undefined ? [] : [[k, String(x)]]))).toString();
+    const asked: Ask = { ...(d ? { from: Math.max(0, d.t - 10), until: d.t, to: d.player } : { from: (a?.start ?? 0) + (since ?? 0), until: a ? a.start + (till ?? a.length) : r.length, player, kind, ability }), at: text(q.at) };
+    const query = new URLSearchParams(Object.entries(d ? { death: death! + 1 } : { attempt: attempt === undefined ? undefined : attempt + 1, from: since, to: till, player: player === undefined ? undefined : player + 1, kind, ability }).flatMap(([k, x]) => (x === undefined ? [] : [[k, String(x)]]))).toString();
     const words = (await db.hasRecording(s.id)) ? await live.words(s) : null;
-    return { run: s, asked, attempt, death, query, found: words ? await events(db, s.id, r, words, asked) : undefined };
+    return { run: s, asked, attempt, death, stretch: since === undefined ? undefined : [since, till!], query, found: words ? await events(db, s.id, r, words, asked) : undefined };
   }, (res, x) => pages.eventsPage(view(res), x), (x) => api.events(x));
 
   // One fight, blow by blow. A finished one never changes, so the last few are kept ready.
@@ -113,6 +113,11 @@ export function makeApp(c: Config, db: Store, live: Live) {
       if (!s.run.live) { ready.set(k, body); if (ready.size > READY) ready.delete(ready.keys().next().value!); }
     }
     sendFight(req, res, body);
+  });
+  // One fight over time, for its graphs.
+  app.get("/api/v1/runs/:a/graphs/:n", limit(60), async (req, res) => {
+    const s = await run(String(req.params.a)), n = /^\d{1,4}$/.test(String(req.params.n)) ? Number(req.params.n) - 1 : -1, x = s?.run.attempts[n] && await live.graph(s, n);
+    s && x ? void res.json(api.graph(s, n, x)) : lost(req, res);
   });
   app.get("/api/v1/now/fights/:n", fights, (req, res) => { const f = live.sampleFight(String(req.query.playing), Number(req.params.n) - 1); f ? res.json(f) : lost(req, res); });
 
@@ -168,6 +173,11 @@ export function makeApp(c: Config, db: Store, live: Live) {
   return app;
 }
 
+/** A part of an attempt, as `from` and `to` in seconds from the pull. */
+function stretch(q: Request["query"], length: number): [number, number] | [] {
+  const num = (x: unknown) => (typeof x === "string" && /^\d{1,5}(\.\d{1,3})?$/.test(x) ? Number(x) : NaN), a = num(q.from), b = Math.min(length, num(q.to));
+  return a < b ? [a, b] : [];
+}
 function cookie(req: Request, name: string): string | undefined {
   const v = (req.get("cookie") ?? "").split(";").map((p) => p.trim()).find((p) => p.startsWith(name + "="))?.slice(name.length + 1);
   try { return v && decodeURIComponent(v); } catch { return undefined; }

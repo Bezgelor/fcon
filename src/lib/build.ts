@@ -1,3 +1,5 @@
+import { Tape, type Curves } from "./curves.ts";
+import { cast } from "./fight.ts";
 import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Detail, type Drop, type Player, type Role, type Run, type Stop, type Toward, type Use, type Words } from "./types.ts";
 
 /** One line of the stream (protocol/README.md). Its own fields were checked against protocol/schema.json before it gets here. */
@@ -14,7 +16,7 @@ const BRIEF = 3;
 export const MOST_PLAYERS = 200;
 const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000 };
 
-interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward> }
+interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
 
 /** Turns a stream into a run, a few events at a time. `run()` can be asked for at any moment. */
@@ -29,6 +31,8 @@ export class RunBuilder {
   private units = new Map<string, { name: string; boss: boolean }>();
   private abilities = new Map<number, string>();
   private fights = new Map<number, Fight>();
+  /** What the finished fights looked like over time. */
+  private past = new Map<Attempt, Curves>();
   // Rolls can finish after the fight, even during the next pull.
   private attempts = new Map<number, Attempt>();
   private drops = new Map<string, { stack: Drop; left: number }>();
@@ -88,7 +92,7 @@ export class RunBuilder {
         const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
         r.attempts.push(a);
         this.attempts.set(e.fight, a);
-        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map() });
+        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape() });
         break;
       }
       case "over": {
@@ -125,15 +129,15 @@ export class RunBuilder {
         if (b !== undefined) {
           const source = e.fall ? GROUND : by(e.from);
           if (e.n > 0) this.people[b].last = { t, by: source, what: name };
-          if (f) { add(f.a.taken, b, e.n); const w = this.took(f, b, source, name); tally(w, e); w.stopped += (e.shield ?? 0) + (e.absorbed ?? 0); }
-        } else if (a !== undefined && f) { add(f.a.damage, a, e.n); const u = this.did(f, a, name, false); tally(u, e); u.over += e.over ?? 0; this.toward(f, a, e); }
+          if (f) { add(f.a.taken, b, e.n); const w = this.took(f, b, source, name); f.tape.add("taken", b, name, source, t - f.a.start, e.n); tally(w, e); w.stopped += (e.shield ?? 0) + (e.absorbed ?? 0); }
+        } else if (a !== undefined && f) { add(f.a.damage, a, e.n); f.tape.add("damage", a, name, undefined, t - f.a.start, e.n); const u = this.did(f, a, name, false); tally(u, e); u.over += e.over ?? 0; this.toward(f, a, e); }
         break;
       }
       case "heal": {
         known(e.from); known(e.to);
         // Healing counts for the player who did it, when it reached a player.
         const a = this.slot.get(e.from), f = this.fight(e.from, e.to), name = what(e.ability);
-        if (a !== undefined && this.slot.has(e.to) && f) { add(f.a.healing, a, e.n); const u = this.did(f, a, name, true); tally(u, e); u.over += e.over ?? 0; if (!r.crowd) this.toward(f, a, e); }
+        if (a !== undefined && this.slot.has(e.to) && f) { add(f.a.healing, a, e.n); f.tape.add("healing", a, name, undefined, t - f.a.start, e.n); const u = this.did(f, a, name, true); tally(u, e); u.over += e.over ?? 0; if (!r.crowd) this.toward(f, a, e); }
         break;
       }
       case "miss": {
@@ -212,11 +216,17 @@ export class RunBuilder {
   whos(): { slot: number; who?: string; guild?: string }[] { return this.people.map((p, slot) => ({ slot, who: p.who, guild: p.guild })); }
   /** What's needed to read a part of the recording without the rest. */
   words(): Words { return { slots: Object.fromEntries(this.slot), units: Object.fromEntries([...this.units].map(([id, u]) => [id, u.name])), abilities: Object.fromEntries(this.abilities) }; }
+  /** One attempt over time, as far as it got. */
+  curves(attempt: number): Curves | undefined {
+    const a = this.r?.attempts[attempt], f = [...this.fights.values()].find((x) => x.a === a);
+    return f ? this.draw(f, this.r!.length - f.a.start) : a && this.past.get(a);
+  }
+  private draw(f: Fight, length: number): Curves { const full = (l: number[]) => this.r!.players.map((_, i) => l[i] ?? 0); return f.tape.curves(f.a.start, length, cast(this.r!, { damage: full(f.a.damage), healing: full(f.a.healing) })); }
   guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
   private drop(a: Attempt): void {
     const r = this.r!, i = r.attempts.indexOf(a);
     if (r.deaths.some((d) => d.attempt === i)) return;
-    r.attempts.splice(i, 1);
+    r.attempts.splice(i, 1); this.past.delete(a);
     for (const d of r.deaths) if (d.attempt > i) d.attempt--;
     for (const x of r.attempts) if (x.boss === a.boss && x.no > a.no) x.no--;
   }
@@ -231,7 +241,7 @@ export class RunBuilder {
     const h = here.reduce((n, p) => n + p.hp!, 0) / here.length, l = this.r!.health;
     if (l.length && l[l.length - 1].t === t) l[l.length - 1].h = h; else l.push({ t, h });
   }
-  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, detail: detail(f) }); }
+  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, detail: detail(f) }); this.past.set(f.a, this.draw(f, t - f.a.start)); }
   private did(f: Fight, player: number, ability: string, heal: boolean): Use {
     const k = `${player}|${heal}|${ability}`; let u = f.did.get(k);
     if (!u) f.did.set(k, (u = { player, ability, heal, n: 0, crits: 0, multis: 0, total: 0, most: 0, over: 0, missed: 0 }));

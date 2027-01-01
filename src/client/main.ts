@@ -6,6 +6,7 @@ import { grow, reel, runAt, type More } from "../lib/play.ts";
 import type { Run } from "../lib/types.ts";
 import { clock, verdict } from "../lib/words.ts";
 import { FightView, type Source } from "./fight.ts";
+import { keepOver, over } from "./over.ts";
 
 /* The server writes the page. This file only draws what depends on the width, and swaps pages without a jump. */
 ids.prefix = "c";
@@ -28,6 +29,9 @@ function draw(only = "[data-draw]"): void {
   }
 }
 
+/** The run for the graphs over time: the page's own, or the newest while it's live. */
+const graphs = () => over(() => current ?? runOf("run"));
+
 /** Loads a page and swaps the parts that differ, so choosing an attempt doesn't jump or flash. Falls back to a normal visit. */
 async function visit(url: string, push: boolean, quiet = false): Promise<void> {
   try {
@@ -35,6 +39,7 @@ async function visit(url: string, push: boolean, quiet = false): Promise<void> {
     if (!res.ok || !now || !then) throw new Error();
     const open = all("details.exact").some((d) => (d as HTMLDetailsElement).open), focus = document.activeElement?.getAttribute("href");
     // While a run is going on, its sheet stays: a fight may be playing on it.
+    keepOver(then);
     const sheet = now.querySelector(".sheet"), fresh = then.querySelector(".sheet");
     if (quiet && sheet && fresh) {
       const all = [...then.childNodes], i = all.indexOf(fresh);
@@ -44,7 +49,7 @@ async function visit(url: string, push: boolean, quiet = false): Promise<void> {
     document.title = next.title;
     if (open) for (const d of all("details.exact")) (d as HTMLDetailsElement).open = true;
     if (push) history.pushState(null, "", url);
-    draw();
+    draw(); graphs();
     if (focus) all("a[data-soft]").find((a) => a.getAttribute("href") === focus)?.focus({ preventScroll: true });
   } catch { if (!quiet) location.href = url; }
 }
@@ -74,10 +79,10 @@ document.addEventListener("scroll", () => { label.hidden = true; }, { passive: t
 /* The map draws itself once, on the first look. */
 document.documentElement.classList.add("first");
 setTimeout(() => document.documentElement.classList.remove("first"), 3500);
-draw();
+draw(); graphs();
 void document.fonts.ready.then(() => draw());
 let width = innerWidth;
-addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; draw(); } });
+addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; draw(); graphs(); } });
 
 /* ---------- a run that's going on, or an older one played again ---------- */
 /** Plays the fight that's going on, in place of the map. Between fights the map is back. */

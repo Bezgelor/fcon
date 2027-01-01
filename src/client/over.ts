@@ -1,0 +1,173 @@
+import { between, full, lane, OVER, rates, ruler, sum, type Curves, type Over } from "../lib/curves.ts";
+import { sign } from "../lib/doodles.ts";
+import { parts } from "../lib/fight.ts";
+import { esc } from "../lib/pencil.ts";
+import type { Attempt, Death, Player, Run } from "../lib/types.ts";
+import { clock, labels, plural, short, whole } from "../lib/words.ts";
+
+/* One fight over time: a line for each player, or for each ability of one player, and a part of it to look at. */
+type Answer = Pick<Curves, "start" | "length" | "step" | "everyone" | "abilities"> & { lines: Curves["players"]; players: Player[]; boss: string; left: number | null; boss_health: Attempt["boss_health"]; deaths: Omit<Death, "attempt">[] };
+interface Row { name: string; about?: string; sign?: string; who?: number; n?: number[]; line: [number, number][]; top: number; color: string; deaths: Answer["deaths"]; high?: boolean }
+const COLOR: Record<Over, string> = { damage: "var(--a)", healing: "var(--o)", taken: "var(--foe)" }, MOST = 10;
+const el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls = "", text = ""): HTMLElementTagNameMap[T] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+/** What somebody chose stays when they go on to another attempt. */
+const kept: { kind: Over; who?: number } = { kind: "damage" };
+
+class View {
+  private data: Answer | undefined;
+  private part: [number, number] | undefined;
+  private rows: { row: Row; total: HTMLElement }[] = [];
+  private box: HTMLElement | undefined;
+  private width = 0;
+  private drag: { at: number; x: number; moved: boolean } | undefined;
+  private shades: HTMLElement[] = [];
+  private ends: HTMLInputElement[] = [];
+  private says: HTMLElement | undefined;
+  private whole: HTMLElement | undefined;
+  private more: HTMLAnchorElement | undefined;
+  private readonly host: HTMLElement;
+  private readonly run: () => Run;
+  constructor(host: HTMLElement, run: () => Run) {
+    this.host = host; this.run = run;
+    const q = new URLSearchParams(location.search), at = (k: string) => (/^\d{1,5}$/.test(q.get(k) ?? "") ? Number(q.get(k)) : undefined), a = at("from"), b = at("to"), who = at("player");
+    if (Object.hasOwn(OVER, q.get("show") ?? "")) { kept.kind = q.get("show") as Over; kept.who = who ? who - 1 : undefined; }
+    if (a !== undefined && b !== undefined && a < b) this.part = [a, b];
+    host.addEventListener("pointerdown", (e) => this.down(e)); host.addEventListener("pointermove", (e) => this.move(e));
+    for (const k of ["pointerup", "pointercancel", "lostpointercapture"] as const) host.addEventListener(k, () => this.up());
+    void this.load();
+  }
+  async load(): Promise<void> {
+    try {
+      const res = await fetch(this.host.dataset.over!);
+      if (res.status === 404) return void this.host.replaceChildren(el("p", "note tight", "There's no graph of this fight. Its recording was already gone when FCON learned to draw them."));
+      if (!res.ok) throw new Error();
+      this.data = await res.json(); this.show();
+    } catch { if (!this.data) this.host.replaceChildren(el("p", "note tight", "The graph didn't load. Try again in a minute.")); }
+  }
+
+  private choices(d: Answer): { rows: Row[]; kind: Over; who?: number } {
+    const run = this.run(), names = labels({ players: d.players } as Run), does = parts(run), sends = { damage: "hit", healing: "heal", taken: "hit" }, kind = run.sends.includes(sends[kept.kind]) ? kept.kind : run.sends.includes("hit") ? "damage" : "healing", color = COLOR[kind];
+    const who = d.players.length === 1 ? 0 : d.lines.some((p) => p.player === kept.who) ? kept.who : undefined, line = (n: number[]) => rates(n, d.step, d.length).map((v, i): [number, number] => [Math.min(d.length, (i + 0.5) * d.step), v]), peak = (l: Row[]) => Math.max(1, ...l.flatMap((r) => r.line.map((p) => p[1]))), same = (l: Row[]) => { const top = peak(l); return l.map((r) => ({ ...r, top })); };
+    const row = (name: string, n: number[], more: Partial<Row> = {}): Row => ({ name, n, line: line(n), top: 1, color, deaths: [], ...more }), died = (p?: number) => d.deaths.filter((x) => p === undefined || x.player === p), person = (p: number): Partial<Row> => ({ about: d.players[p].cls, sign: does[p] && sign(does[p].role, does[p].role), deaths: died(p) }), rows: Row[] = [];
+    if (d.boss_health.length > 1) rows.push({ name: "Boss health", line: d.boss_health.map((x) => [Math.max(0, x.t - d.start), x.h]), top: 100, color: "var(--dim)", deaths: [] });
+    if (who === undefined) {
+      rows.push(...same([row(run.crowd ? "Everyone" : "The group", d.everyone[kind], { deaths: died(), high: true })]));
+      rows.push(...same(d.lines.map((p) => row(names[p.player], p[kind], { who: p.player, ...person(p.player) })).sort((a, b) => sum(b.n!) - sum(a.n!))));
+    } else {
+      const size = d.everyone[kind].length, own = d.abilities.filter((c) => c.player === who && c.kind === kind), few = own.length > MOST + 1 ? own.slice(0, MOST) : own, rest = own.slice(few.length);
+      rows.push(...same([row(d.players.length === 1 ? OVER[kind] : names[who], d.lines.find((p) => p.player === who)![kind], { ...person(who), high: true })]));
+      const each = few.map((c) => row(c.ability, full(c, size), { about: c.by }));
+      if (rest.length) { const all = rest.map((c) => full(c, size)); each.push(row(`${rest.length} others`, all[0].map((_, i) => sum(all.map((l) => l[i]))))); }
+      rows.push(...same(each));
+    }
+    return { rows, kind, who };
+  }
+  show(): void {
+    const d = this.data;
+    if (!d || !this.host.clientWidth) return;
+    const { rows, kind, who } = this.choices(d), run = this.run(), names = labels({ players: d.players } as Run), focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
+    const size = Math.ceil(d.length / d.step), top = el("div", "tabs one sums"), box = el("div", "ov-rows"), axis = el("div", "ov-row ov-axis"), ground = el("div", "ov-plot");
+    const press = (text: string, k: string, go: () => void, on?: boolean) => { const b = el("button", "", text); b.type = "button"; b.dataset.k = k; if (on !== undefined) b.setAttribute("aria-pressed", String(on)); b.onclick = () => { go(); this.show(); this.keep(); }; return b; };
+    top.append(...(Object.keys(OVER) as Over[]).filter((k) => run.sends.includes(k === "healing" ? "heal" : "hit")).map((k) => press(OVER[k], k, () => { kept.kind = k; }, k === kind)));
+    this.says = el("p", "ov-says"); this.whole = press("Whole fight", "whole", () => { this.part = undefined; });
+    if (who !== undefined && d.players.length > 1) { top.append(press(`Back to ${run.crowd ? "everyone" : "the group"}`, "back", () => { kept.who = undefined; })); }
+    this.rows = rows.map((r, i) => {
+      const e = el("div", "ov-row"), name = r.who === undefined ? el("span", "ov-name") : press("", "p" + r.who, () => { kept.who = r.who; }), plot = el("div", "ov-plot"), total = el("span", "ov-n tn");
+      name.classList.add("ov-name"); name.innerHTML = `${r.sign ?? ""}<b>${esc(r.name)}</b>${r.about ? `<small>${esc(r.about)}</small>` : ""}`;
+      if (r.who !== undefined) name.title = `What ${r.name} did, ability by ability`.replace("did", kind === "taken" ? "was hit by" : "did");
+      plot.dataset.row = String(i); e.append(name, plot, total); box.append(e);
+      return { row: r, total };
+    });
+    axis.append(el("span", "ov-name"), ground, el("span", "ov-n")); box.append(axis);
+    this.shades = [el("i", "ov-shade"), el("i", "ov-shade")]; box.append(...this.shades);
+    this.ends = ["From", "To"].map((text, i) => {
+      const x = el("input"); x.type = "range"; x.min = "0"; x.max = String(size); x.step = "1"; x.dataset.k = text; x.setAttribute("aria-label", text);
+      x.oninput = () => { const a = Number(this.ends[0].value), b = Number(this.ends[1].value), o = Number(x.value); this.choose(...(i ? [Math.min(a, o - 1), Math.max(1, o)] : [Math.min(o, size - 1), Math.max(b, o + 1)]) as [number, number]); };
+      x.onchange = () => this.keep();
+      return x;
+    });
+    this.more = el("a"); const hint = el("p", "note tight"), all = d.players.length > d.lines.length ? " Only the eight with the most damage and four more with the most healing have a line." : "";
+    hint.append(who === undefined ? `Drag across the lines to look at one part of the fight, and choose a name for the abilities. All players share one scale, and ${run.crowd ? "everyone together has" : "the group has"} its own.${all} ` : `Drag across the lines to look at one part of the fight. The abilities share one scale, and the line above them has its own. `, this.more);
+    this.host.replaceChildren(top, this.says, box, hint);
+    this.box = box; this.width = this.host.clientWidth;
+    const w = ground.clientWidth;
+    for (const [i, p] of box.querySelectorAll<HTMLElement>(".ov-plot[data-row]").entries()) { const r = rows[i]; p.innerHTML = lane(r.line, w, r.high ? 84 : r.n ? 54 : 40, { length: d.length, top: r.top, color: r.color, seed: 11 + i * 7, deaths: r.deaths.map((x) => x.t - d.start) }); }
+    ground.innerHTML = ruler(w, d.length); ground.append(...this.ends);
+    this.paint();
+    if (focus) this.host.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+  /** Everything that depends on the chosen part. */
+  private paint(): void {
+    const d = this.data, box = this.box;
+    if (!d || !box) return;
+    const size = Math.ceil(d.length / d.step), [a, b] = this.seen(), ground = box.querySelector<HTMLElement>(".ov-axis .ov-plot")!, x = (t: number) => (Math.min(t, d.length) / d.length) * ground.offsetWidth, left = ground.offsetLeft, cut = !!this.part, secs = Math.max(0.1, b - a);
+    this.says!.replaceChildren(el("b", "", cut ? `${clock(a)} to ${clock(b)}` : "The whole fight"), ` ${cut ? `${whole(secs)} ${plural(Math.round(secs), "second")}` : clock(d.length)} `, ...(cut ? [this.whole!] : []));
+    for (const { row, total } of this.rows) {
+      if (row.n) { const n = between(row.n, d.step, a, b); total.replaceChildren(short(n), el("small", "", `${short(n / secs)} per sec.`)); }
+      else { const h = (t: number) => (t >= d.length ? d.left : null) ?? d.boss_health.findLast((p) => p.t - d.start <= t + 0.01)?.h ?? d.boss_health[0].h; total.replaceChildren(`${h(b)}%`, el("small", "", cut ? `from ${h(a)}%` : "at the end")); }
+    }
+    const [l, r] = this.shades;
+    l.hidden = r.hidden = !cut;
+    l.style.left = `${left}px`; l.style.width = `${x(a)}px`; r.style.left = `${left + x(b)}px`; r.style.width = `${ground.offsetWidth - x(b)}px`;
+    this.ends[0].value = String(Math.round(a / d.step)); this.ends[1].value = String(Math.min(size, Math.ceil(b / d.step)));
+    for (const [i, e] of this.ends.entries()) e.setAttribute("aria-valuetext", clock(i ? b : a));
+    const q = new URLSearchParams(cut ? { from: String(a), to: String(b) } : {}), who = this.rows.length && this.data!.players.length > 1 && kept.who !== undefined ? kept.who : undefined;
+    if (who !== undefined) q.set("player", String(who + 1));
+    this.more!.href = `${this.host.dataset.events}${q.size ? "&" + q : ""}`; this.more!.textContent = cut ? "Everything that happened in this part" : "";
+  }
+  private seen(): [number, number] { const d = this.data!, [a, b] = this.part ?? [0, d.length]; return a >= d.length ? [0, d.length] : [a, Math.min(b, d.length)]; }
+  /** Both in steps. */
+  private choose(a: number, b: number): void { const d = this.data!, size = Math.ceil(d.length / d.step); this.part = a <= 0 && b >= size ? undefined : [Math.max(0, a) * d.step, Math.min(size, b) * d.step]; this.paint(); }
+  /** The address leads back to what's on the screen. */
+  private keep(): void {
+    const u = new URL(location.href), d = this.data, set = (k: string, v?: string | number) => (v === undefined ? u.searchParams.delete(k) : u.searchParams.set(k, String(v)));
+    set("show", kept.kind === "damage" && kept.who === undefined && !this.part ? undefined : kept.kind); set("player", kept.who === undefined ? undefined : kept.who + 1); set("from", this.part?.[0]); set("to", this.part?.[1]);
+    // Somebody watching a live run goes on to its next fight, unless they picked a part of this one.
+    if (d && (this.part || !this.host.dataset.going) && !u.searchParams.has("attempt")) u.searchParams.set("attempt", this.host.dataset.attempt!);
+    history.replaceState(null, "", u);
+  }
+
+  /* ---------- the pointer ---------- */
+  private at(e: PointerEvent): { step: number; plot?: HTMLElement } {
+    const r = this.box!.querySelector(".ov-axis .ov-plot")!.getBoundingClientRect(), d = this.data!, plot = (e.target as Element).closest<HTMLElement>(".ov-plot[data-row]") ?? undefined;
+    return { step: Math.max(0, Math.min(d.length - 0.001, ((e.clientX - r.left) / r.width) * d.length)) / d.step, plot };
+  }
+  private down(e: PointerEvent): void {
+    if (!this.data || !this.box || e.button || !this.at(e).plot) return;
+    this.drag = { at: Math.floor(this.at(e).step), x: e.clientX, moved: false };
+    if (e.pointerType === "mouse") e.preventDefault();
+  }
+  private move(e: PointerEvent): void {
+    if (!this.data || !this.box) return;
+    const { step, plot } = this.at(e), g = this.drag, i = Math.floor(step);
+    if (g && (g.moved || Math.abs(e.clientX - g.x) > 6)) { if (!g.moved) { g.moved = true; this.host.setPointerCapture(e.pointerId); } this.choose(Math.min(g.at, i), Math.max(g.at, i) + 1); }
+    if (plot) plot.dataset.tip = this.tip(this.rows[Number(plot.dataset.row)].row, i);
+  }
+  private tip(r: Row, i: number): string {
+    const d = this.data!, t = Math.min(d.length, (i + 0.5) * d.step), dead = r.deaths.filter((x) => Math.abs(x.t - d.start - t) <= Math.max(d.step, d.length / 150)), names = labels({ players: d.players } as Run);
+    const v = r.n ? `${short(r.line[Math.min(i, r.line.length - 1)][1])} per second` : `${r.line.findLast((p) => p[0] <= t)?.[1] ?? r.line[0][1]}%`;
+    return [`${clock(i * d.step)}  ${r.name}`, v, ...dead.slice(0, 3).map((x) => `${names[x.player]} died: ${x.cause}`)].join("\n");
+  }
+  private up(): void {
+    const g = this.drag;
+    if (!g) return;
+    this.drag = undefined;
+    if (!g.moved && this.part) { this.part = undefined; this.paint(); }
+    this.keep();
+  }
+  fit(): void { if (this.host.clientWidth !== this.width) this.show(); }
+}
+
+const views = new WeakMap<HTMLElement, View>();
+/** Starts every graph on the page that isn't there yet, and fits the others to the width. */
+export function over(run: () => Run): void { for (const e of document.querySelectorAll<HTMLElement>("[data-over]")) { const v = views.get(e); if (v) v.fit(); else views.set(e, new View(e, run)); } }
+/** A page that comes in new keeps the graph that's already there, and a fight that's going on gets its newest numbers. */
+export function keepOver(next: ParentNode): void {
+  for (const fresh of next.querySelectorAll<HTMLElement>("[data-over]")) {
+    const old = [...document.querySelectorAll<HTMLElement>("[data-over]")].find((e) => e.dataset.over === fresh.dataset.over), v = old && views.get(old);
+    if (!old || !v) continue;
+    const going = old.dataset.going;
+    old.dataset.going = fresh.dataset.going; fresh.replaceWith(old);
+    if (going) void v.load();
+  }
+}

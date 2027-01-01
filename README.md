@@ -75,4 +75,4 @@ Game servers aren't settings. They're in the database: [adding one](deploy/READM
 
 ## Fonts
 
-Saira Stencil One, Saira Semi Condensed, Covered By Your Grace, and Gochi Hand, from Fontsource, under the SIL Open Font License.
+Saira Stencil One, Saira Semi Condensed, Covered By Your Grace, and Gochi Hand, from Fontsource, under the [SIL Open Font License](public/fonts/OFL.txt).

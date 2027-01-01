@@ -102,28 +102,6 @@ export class Store {
   async guild(server: string, who: string, name?: string, c: pg.Pool | pg.PoolClient = this.pool): Promise<{ id: string; address: string }> {
     return (await c.query(`INSERT INTO guilds (server_id, who, name, address) VALUES ($1, $2::text, $3, ${pageAddress("guilds", "$2::text")}) ON CONFLICT (server_id, who) DO UPDATE SET name = coalesce(excluded.name, guilds.name) RETURNING id, address`, [server, who, name ?? null])).rows[0];
   }
-  /** A player goes by another name now: in every run, and in every batch we still have. `alone`: without the guild, too. Their page and address stay. */
-  async call(server: string, who: string, name: string, alone: boolean): Promise<void> {
-    const change = (p: { name?: string; guild?: string }) => { p.name = name; if (alone) delete p.guild; };
-    await this.all(async (c) => {
-      const p = (await c.query("SELECT id FROM people WHERE server_id = $1 AND who = $2 FOR UPDATE", [server, who])).rows[0];
-      if (!p) return;
-      for (const { run_id, slots, run } of (await c.query("SELECT p.run_id, array_agg(p.slot) AS slots, (SELECT run FROM runs WHERE id = p.run_id) AS run FROM run_people p WHERE p.person_id = $1 GROUP BY p.run_id", [p.id])).rows) {
-        if (run) { for (const s of slots) change(run.players[s]); await c.query("UPDATE runs SET run = $2 WHERE id = $1", [run_id, JSON.stringify(run)]); }
-        for (const b of (await c.query("SELECT n, body FROM batches WHERE run_id = $1 ORDER BY n", [run_id])).rows) {
-          const text = gunzipSync(b.body).toString();
-          if (!text.includes(who)) continue;
-          const now = text.split("\n").map((l) => { if (!l.includes(who)) return l; const e = JSON.parse(l); if (e.e === "player" && e.who === who) change(e); return JSON.stringify(e); }).join("\n");
-          await c.query("UPDATE batches SET body = $3 WHERE run_id = $1 AND n = $2", [run_id, b.n, gzipSync(now)]);
-        }
-      }
-      if (!alone) return;
-      await c.query("UPDATE run_people SET guild = NULL WHERE person_id = $1", [p.id]);
-      // Is it still their guild's run? It would tell which guild the player is from.
-      await c.query(`DELETE FROM run_guilds q USING guilds g, runs r WHERE g.id = q.guild_id AND r.id = q.run_id AND q.run_id IN (SELECT run_id FROM run_people WHERE person_id = $1)
-        AND (SELECT count(*) FILTER (WHERE p.guild = g.who) * 2 <= coalesce(jsonb_array_length(r.run->'players'), count(*)) FROM run_people p WHERE p.run_id = q.run_id)`, [p.id]);
-    });
-  }
   async setPublic(server: string, key: string, on: boolean): Promise<boolean> { return !!(await this.pool.query("UPDATE runs SET public = $3 WHERE server_id = $1 AND key = $2", [server, key, on])).rowCount; }
 
   /* ---------- pages ---------- */
@@ -142,9 +120,12 @@ export class Store {
   async alike(s: Row & { run: Run }): Promise<(Row & { run: Run })[]> {
     return (await this.pool.query(`${ROW} WHERE r.public AND r.state <> 'live' AND r.server_id = $1 AND r.place = $2 AND r.players = $3 AND r.version = $4 AND r.difficulty = $5 AND r.id <> $6 ORDER BY r.started_at DESC LIMIT 12`, [s.server_id, s.run.place, s.run.players.length, s.run.version, s.run.difficulty, s.id])).rows;
   }
-  /** Any public run that's over, for the front page. */
-  async forReplay(): Promise<(Row & { run: Run }) | undefined> {
-    return (await this.pool.query(`${ROW} WHERE r.public AND r.state = 'over' AND NOT s.sample AND r.started_at < now() - interval '1 day' AND jsonb_array_length(r.run->'attempts') > 0 ORDER BY random() LIMIT 1`)).rows[0];
+  /** Pick among recent renamed copies. Avoid repeating the last one when an alternative exists. */
+  async forReplay(last?: string): Promise<(Row & { run: Run }) | undefined> {
+    return (await this.pool.query(`${ROW} WHERE r.public AND r.state = 'over' AND NOT s.sample
+      AND r.started_at BETWEEN now() - interval '14 days' AND now() - interval '1 day'
+      AND r.run->'replay' = 'true'::jsonb AND jsonb_array_length(r.run->'attempts') > 0
+      ORDER BY (r.address = $1), random() LIMIT 1`, [last ?? null])).rows[0];
   }
   async tidy(): Promise<void> {
     // Of the made-up runs, only the newest stay.

@@ -82,8 +82,8 @@ function show(): void {
   if (news !== last) draw(DRAWN); else if (Date.now() - drawn > 1900) draw('[data-draw="graph"]'); else return;
   last = news; drawn = Date.now();
 }
-if (page.live) {
-  const feed = new EventSource(page.live), whole = !!page.page;
+function watch(page: DOMStringMap): () => void {
+  const feed = new EventSource(page.live!), whole = !!page.page;
   let shape = "", fetched = Date.now(), busy = false;
   const come = async () => {
     show();
@@ -97,21 +97,65 @@ if (page.live) {
   };
   feed.addEventListener("run", (e) => { current = JSON.parse(e.data); void come(); });
   feed.addEventListener("more", (e) => { if (current) { current = grow(current, JSON.parse(e.data) as More); void come(); } });
-  feed.addEventListener("over", () => { feed.close(); setTimeout(() => location.reload(), whole ? 300 : 4000); });
-  document.addEventListener("visibilitychange", () => { last = ""; if (current) void come(); });
-} else if (page.now) {
-  const film = runOf("run"), at = Number(page.at), speed = Number(page.speed), from = performance.now();
-  paper = film.length;
-  const step = () => {
-    const t = at + ((performance.now() - from) / 1000) * speed;
-    current = t < film.length ? runAt(film, t) : film;
-    show();
-    if (t < film.length) setTimeout(step, 500);
-    // The next one starts for everybody at the same time.
-    else setTimeout(() => (document.hidden ? document.addEventListener("visibilitychange", () => location.reload(), { once: true }) : location.reload()), 16_000);
-  };
-  step();
+  feed.addEventListener("over", () => { feed.close(); if (whole) setTimeout(() => location.reload(), 300); });
+  const redraw = () => { last = ""; if (current) void come(); };
+  document.addEventListener("visibilitychange", redraw);
+  return () => { feed.close(); document.removeEventListener("visibilitychange", redraw); };
 }
+
+/** Follow one shared selection without reloading the page or interrupting a direct run link. */
+function home(): void {
+  let main = document.querySelector("main")!, stop: (() => void) | undefined, checking = false;
+  const play = () => {
+    const page = main.dataset, film = runOf("run");
+    last = ""; paper = undefined;
+    if (page.live) {
+      current = film; show();
+      stop = watch(page);
+      return;
+    }
+    const at = Number(page.at), speed = Number(page.speed), from = performance.now();
+    paper = film.length;
+    let timer: ReturnType<typeof setTimeout>;
+    const step = () => {
+      const t = at + ((performance.now() - from) / 1000) * speed;
+      current = runAt(film, t);
+      show();
+      if (t < film.length) timer = setTimeout(step, 500);
+    };
+    step();
+    stop = () => clearTimeout(timer);
+  };
+  const follow = async () => {
+    if (document.hidden || checking) return;
+    checking = true;
+    try {
+      const options = { cache: "no-store", signal: AbortSignal.timeout(8000) } as const;
+      const res = await fetch("/api/v1/now/selection", options);
+      if (!res.ok) return;
+      const { kind, address, playing } = await res.json(), page = main.dataset;
+      if (kind === page.now && address === page.feature && playing === page.playing) return;
+      const fresh = await fetch("/", options);
+      if (!fresh.ok) return;
+      const doc = new DOMParser().parseFromString(await fresh.text(), "text/html"), next = doc.querySelector("main");
+      if (!next?.dataset.now || !next.querySelector("#run")) return;
+      const focus = main.contains(document.activeElement) ? document.activeElement?.getAttribute("href") : null;
+      stop?.();
+      document.querySelector(".samplenote")?.remove();
+      const note = doc.querySelector(".samplenote");
+      if (note) main.before(note);
+      main.replaceWith(next); main = next;
+      play();
+      if (focus) all("a", main).find((a) => a.getAttribute("href") === focus)?.focus({ preventScroll: true });
+    } catch { /* Keep the current picture through a temporary outage. */ }
+    finally { checking = false; }
+  };
+  play();
+  setInterval(follow, 4000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = ""; show(); void follow(); } });
+}
+if (page.now) home();
+else if (page.live) watch(page);
 
 /* Dates on the page follow the player's own calendar. */
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

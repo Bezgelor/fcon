@@ -139,10 +139,8 @@ One row is one second of one run. Ten runs at once are ten rows a second.
 - **One writer.** Only the outbox process inserts, one statement after the other, so a reader can never see a higher number before a lower one.
 - **The numbers start with the clock,** in milliseconds. If the database is lost or made anew, they still go up.
 - **Batches stay for 3 days, up to a size limit,** and the oldest go first. A client that's away for longer misses runs, and it can tell from the batch numbers.
-  The latest line about each player's name stays for good.
-- **A new name** is stored in the main database first, so it can't be lost. The outbox then adds the `player` line, takes older ones about the same player out, and
-  puts the latest name into every line on its way out, because a run may not know it yet.
-- **Copies:** four times a day, one run from a day or two ago goes in once more as a public run, with other names, ids that are used once, and no time of day.
+  The latest public listing decision stays available. Batches keep the names and guilds sent for that run.
+- **Copies:** four times a day, one run from a day or two ago goes in once more as a public run marked `replay: true`, with other names, ids that are used once, and no time of day.
 
 When the database doesn't answer, the outbox keeps a small backlog, then tells the runs to wait. They keep at most 30 batches each and then drop events and say `gap`.
 
@@ -164,16 +162,14 @@ In the **main** database, because these have to survive and belong in its backup
 
 | Table | Fields |
 |---|---|
-| `fcon_characters` | `character_id`, `account_id`, `who` (random UUID, never changes), `name` as it's shown, `told_name` (what the feed last said), `anonymous`, `anonymous_name` (made once), `page`, `api` |
+| `fcon_characters` | `character_id`, `account_id`, `who` (random UUID, never changes), `anonymous`, `anonymous_name` (made once), `page`, `api` |
 | `fcon_guilds` | `guild_id`, `who`, `page`, `api` |
 | `fcon_runs` | `id`, `world_id`, `place`, `difficulty`, `started_at`, `leader_account_id`, `account_ids`, `page`, `api`, `public` |
 
 None of them has a foreign key, so creating them takes no lock on accounts, characters, or guilds.
 
-- **Anonymous** (portal, "My runs"): a switch for each character. From that moment it goes by "Anonymous 482137", always the same number, and has no guild. The
-  feed says so in one line, the same as for a renamed character, and every client puts the name into its older runs. The switch works both ways.
-- **Characters that were deleted, and those of closed accounts,** become anonymous. A look every few minutes finds them, and also renamed ones. That way no
-  other part of Bezgelor has to remember to say so.
+- **Anonymous** in Account Settings applies to future runs. The character uses a consistent alias and no guild.
+  Changing the setting again, renaming or deleting a character, and closing an account leave previously sent data alone.
 - **Portal, "My runs":** each character's page, their guilds' pages, and their last runs with links. The leader of the group can make a run public. Anyone
   in the group can take that back.
 - **Before the first run is recorded:** a section in the privacy policy, a news item, and one line in game at the first dungeon

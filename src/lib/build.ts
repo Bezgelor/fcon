@@ -44,7 +44,7 @@ export class RunBuilder {
     this.last = e.t;
     const t = e.t / 1000;
     if (!this.r) {
-      this.r = { ...this.from, version: e.version, difficulty: e.difficulty, ...(e.kind === "world_boss" ? { crowd: true } : {}), place: e.place.name, startedAt: Date.parse(e.started), length: 0, finished: false, sends: e.sends, players: [], attempts: [], deaths: [], health: [] };
+      this.r = { ...this.from, ...(e.replay === true ? { replay: true as const } : {}), version: e.version, difficulty: e.difficulty, ...(e.kind === "world_boss" ? { crowd: true } : {}), place: e.place.name, startedAt: Date.parse(e.started), length: 0, finished: false, sends: e.sends, players: [], attempts: [], deaths: [], health: [] };
       if (Number.isNaN(this.r.startedAt)) bad("The start isn't a real time.");
       return;
     }
@@ -65,9 +65,13 @@ export class RunBuilder {
           if (this.people.length >= LIMITS.players) bad("Too many players.");
           i = this.people.length; this.slot.set(e.id, i); this.people.push({ id: e.id });
         }
-        const guild = this.guilds.get(e.guild);
-        Object.assign(this.people[i], { who: e.who, guild: guild?.who, gone: false });
-        r.players[i] = { cls: CLASS[e.class], ...(e.role ? { role: ROLE[e.role] } : {}), ...(e.name ? { name: e.name } : {}), ...(guild ? { guild: guild.name } : {}) };
+        const person = this.people[i], guild = this.guilds.get(e.guild);
+        person.gone = false;
+        // A first lookup can arrive late. Rejoining or changing roles keeps the original identity.
+        const known = person.who !== undefined;
+        if (!known) { person.who = e.who; person.guild = guild?.who; }
+        const name = known ? r.players[i].name : e.name, company = known ? r.players[i].guild : guild?.name;
+        r.players[i] = { cls: CLASS[e.class], ...(e.role ? { role: ROLE[e.role] } : {}), ...(name ? { name } : {}), ...(company ? { guild: company } : {}) };
         break;
       }
       case "leave": this.people[player(e.id)].gone = true; break;
@@ -152,6 +156,10 @@ export class RunBuilder {
     this.r.missing = true; this.over = true;
   }
 
+  /** The front page can choose a fight without copying every group's full history. */
+  get fighting(): boolean { return this.fights.size > 0; }
+  get replay(): boolean { return !!this.r?.replay; }
+
   /** The run so far. A copy, so it doesn't change while somebody is drawing it. */
   run(): Run {
     if (!this.r || !this.r.players.length) throw new BadStream("The run has no players yet.");
@@ -164,9 +172,6 @@ export class RunBuilder {
   /** Who's who for the server that sent this. Never part of a page. */
   whos(): { slot: number; who?: string; guild?: string }[] { return this.people.map((p, slot) => ({ slot, who: p.who, guild: p.guild })); }
   guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
-  /** A player goes by another name now. `alone`: without the guild, too. */
-  call(who: string, name: string, alone = false): void { this.people.forEach((p, i) => { if (p.who !== who) return; const q = this.r!.players[i]; q.name = name; if (alone) { p.guild = undefined; delete q.guild; } }); }
-
   private drop(a: Attempt): void {
     const r = this.r!, i = r.attempts.indexOf(a);
     if (r.deaths.some((d) => d.attempt === i)) return;

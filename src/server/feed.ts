@@ -7,8 +7,6 @@ const MOST = 4 * 1024 * 1024, WAIT = 20;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** A `who` as the protocol has it. */
 export const WHO = /^[\w-]{8,80}$/;
-/** And a name (protocol/schema.json). */
-const NAME = /^[^\u0000-\u001f\u007f]{1,60}$/u;
 class Trouble extends Error { after = 0 }
 
 /** Only HTTPS, except on this computer: the key goes with every request. */
@@ -48,7 +46,7 @@ export async function readOnce(db: Store, live: Live, s: Source, stop?: AbortSig
 }
 /** One line. What this version doesn't know is left out, so a feed can grow. */
 async function keep(live: Live, s: Source, x: any): Promise<void> {
-  if (typeof x.player === "string") return WHO.test(x.player) && typeof x.name === "string" && NAME.test(x.name) ? live.call(s, x.player, x.name, x.guild === null) : say(s, "A player's new name isn't what the protocol says. Left out.");
+  if ("player" in x) return; // Ignore legacy global name changes, even when catching up.
   if (typeof x.run !== "string" || !UUID.test(x.run)) return;
   const run = x.run.toLowerCase();
   if (typeof x.public === "boolean") return live.setPublic(s, run, x.public);

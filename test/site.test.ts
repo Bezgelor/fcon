@@ -4,13 +4,12 @@ import { readFileSync } from "node:fs";
 import { createServer as serve, type Server } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { gunzipSync } from "node:zlib";
 import pg from "pg";
 import type { Event } from "../src/lib/build.ts";
 import { makeApp } from "../src/server/app.ts";
 import { readConfig } from "../src/server/config.ts";
 import { Store } from "../src/server/db.ts";
-import { Live } from "../src/server/live.ts";
+import { Live, SPEED } from "../src/server/live.ts";
 import { feedAddress, readOnce, Readers } from "../src/server/feed.ts";
 import { Feed, play, seed } from "../src/server/pretend.ts";
 import { MADE, stream } from "../src/server/sample.ts";
@@ -73,7 +72,7 @@ test("what isn't a run", { skip }, async () => {
   assert.match(await said(() => batch(id, 0, [...old(0), { t: 9e6, e: "x_much", x: " ".repeat(1_100_000) }])), /too large/); assert.equal(await count(), 0);
   const late = hide(stream(MADE[0], Date.now() + 3_600_000)); assert.match(await said(() => batch(id, 0, late)), /in the future/); assert.equal(await count(), 0);
   const run = await batch(randomUUID(), 0, events(readFileSync(new URL("../../protocol/example.ndjson", import.meta.url), "utf8"))); assert.equal(run.state, "over", "the published example works as it is");
-  // (it's public and has a fixed date, so the front page would play it from its second day on)
+  // Keep the protocol example out of later public listings.
   assert.ok(await db.setPublic(run.server_id, run.key, false));
 });
 
@@ -141,6 +140,8 @@ test("watching a run", { skip }, async () => {
   assert.match(res.headers.get("content-type")!, /event-stream/);
   let got = ""; const until = async (s: string) => { while (!got.includes(s)) { const r = await reader.read(); if (r.done) break; got += r.value; } assert.ok(got.includes(s), s); };
   await until("event: run"); for (let i = 1; i < 5; i++) await batch(id, i, p[i]); await until("event: over");
+  const final = got.split("event: more\ndata: ").at(-1)!;
+  assert.equal(JSON.parse(final.split("\n")[0]).length, MADE[2].length);
   assert.ok(got.split("event: more").length > 2); assert.doesNotMatch(got, /sample-huck|"detail"/); assert.match(await (await fetch(at)).text(), /^event: over/);
 });
 
@@ -160,40 +161,104 @@ test("players and guilds have their own pages", { skip }, async () => {
   assert.match(await text(`${a}/compare?with=${b.slice(5)}`), /Side by side/); assert.match(await text(`${a}/compare`), /no other public run/);
 });
 
-const everything = async () => (await db.pool.query("SELECT r.run::text AS run, (SELECT array_agg(body) FROM batches WHERE run_id = r.id) AS bodies FROM runs r JOIN servers s ON s.id = r.server_id WHERE s.realm = 'Alpha'")).rows.map((r) => (r.run ?? "") + (r.bodies ?? []).map((b: Buffer) => gunzipSync(b).toString()).join("\n")).join("\n");
-test("a player gets another name, everywhere, and stays the same player", { skip }, async () => {
-  const id = randomUUID(), p = parts(hide(old(0)), 4), row = await batch(id, 0, p[0]), api = `/api/v1/runs/${row.address}`, page = at("player", "sample-huck-ironside"), them = async () => json(new URL(page.api).pathname);
-  await batch(id, 1, p[1]); const runs = (await them()).runs.length; assert.match(await everything(), /Huck Ironside/);
-  beta.feed.add({ player: "sample-huck-ironside", name: "X" }); await read(beta); assert.equal((await them()).name, "Huck Ironside", "another server's player is somebody else");
-  for (const x of [{ player: "sample-huck-ironside" }, { player: "sample-huck-ironside", name: "" }, { player: "sample-huck-ironside", name: "A\nB" }, { player: "sample-huck-ironside", name: "x".repeat(61) }, { player: "sample-huck-ironside", name: null, guild: null }]) { alpha.feed.add(x as any); assert.match(await said(() => read()), /new name/); }
-  assert.equal((await them()).name, "Huck Ironside");
-  alpha.feed.add({ player: "sample-huck-ironside", name: "Huck Hawk" }); await read(); assert.doesNotMatch(await everything(), /Huck Ironside/); assert.deepEqual([(await json(api)).players[0].name, (await json(api)).players[0].guild], ["Huck Hawk", "Paper Tigers"]); assert.equal((await them()).name, "Huck Hawk");
-  alpha.feed.add({ player: "sample-huck-ironside", name: "Anonymous 482137", guild: null }); await read(); assert.doesNotMatch(await everything(), /Huck/);
-  const now = await json(api); assert.deepEqual([now.players[0].name, now.players[0].guild, now.players[1].name, now.players[1].guild], ["Anonymous 482137", undefined, "Marla Finch", "Paper Tigers"]);
-  assert.equal((await them()).name, "Anonymous 482137"); assert.equal((await them()).runs.length, runs, "the same page with the same runs");
-  await stop(); await start(); assert.deepEqual((await json(api)).players, now.players, "also after a restart"); assert.equal((await batch(id, 2, p[2])).next, 3);
+const quick = (i: number, days = 5) => hide(old(i, days)).filter((e) => !["hit", "heal", "miss"].includes(e.e));
+test("privacy changes keep the original names, batches and guild membership after restart", { skip }, async () => {
+  const named = quick(0), anon = named.map((e) => {
+    if (e.e !== "player") return e;
+    const { guild, ...rest } = e;
+    return { ...rest, name: "Anonymous " + e.id };
+  });
+  const raw = async (id: string) => db.batches(id);
+  const first = await batch(randomUUID(), 0, named), before = await raw(first.id);
+  const second = await batch(randomUUID(), 0, anon), hidden = await raw(second.id);
+  alpha.feed.add({ player: "sample-huck-ironside", name: "Huck Hawk" } as any);
+  await read();
+  const third = await batch(randomUUID(), 0, named);
+  await stop(); await start();
+  assert.deepEqual(await raw(first.id), before);
+  assert.deepEqual(await raw(second.id), hidden);
+  const guild = (await db.ofGuild("sample-paper-tigers"))!.runs.map((r) => r.id);
+  for (const row of [first, second, third]) {
+    const player = (await json(`/api/v1/runs/${row.address}`)).players[0];
+    assert.deepEqual([player.name, player.guild], row === second ? ["Anonymous p1", undefined] : ["Huck Ironside", "Paper Tigers"]);
+    assert.equal(guild.includes(row.id), row !== second);
+  }
 });
 
-test("a run leaves its guild's page when no more than half the group is from there", { skip }, async () => {
-  const id = randomUUID(), all = hide(old(0)), row = await batch(id, 0, all), guild = at("guild", "sample-paper-tigers");
-  const there = async () => (await text(new URL(guild.page).pathname)).includes(row.address), of = async () => (await db.pool.query("SELECT count(*)::int AS all, count(*) FILTER (WHERE p.guild = 'sample-paper-tigers')::int AS n FROM run_people p JOIN runs r ON r.id = p.run_id WHERE r.key = $1", [id])).rows[0];
-  const whos = all.filter((e: any) => e.e === "player" && e.guild).map((e: any) => e.who); let left = await of(); assert.ok(left.n * 2 > left.all && await there());
-  for (const [i, who] of whos.entries()) { alpha.feed.add({ player: who, name: `Anonymous 10000${i}`, guild: null }); await read(); left = await of(); assert.equal(left.n, whos.length - i - 1); assert.equal(await there(), left.n * 2 > left.all); }
-  assert.equal(await there(), false);
+const renamedCopy = (days: number) => quick(0, days).map((e) => {
+  if (e.e === "run") return { ...e, replay: true };
+  if (e.e === "player" || e.e === "guild") return { ...e, name: "Baker " + e.id, who: randomUUID() };
+  return e;
+});
+test("the front page only replays recent public copies, from the first pull", { skip }, async () => {
+  await batch(randomUUID(), 0, renamedCopy(3), beta);
+  for (const stream of [quick(0), renamedCopy(0), renamedCopy(20)]) {
+    const run = randomUUID(); await batch(run, 0, stream, beta); beta.feed.add({ run, public: true }); await read(beta);
+  }
+  assert.equal((await json("/api/v1/now")).kind, "sample"); assert.match(await text("/"), /Sample.*made-up run/);
+  const run = randomUUID(), row = await batch(run, 0, renamedCopy(2), beta);
+  beta.feed.add({ run, public: true }); await read(beta);
+  const now = await json("/api/v1/now");
+  assert.equal(now.kind, "replay"); assert.equal(now.when, "2 days ago");
+  assert.ok(Math.abs(now.at - now.run.attempts[0].start) < 2);
+  assert.equal(now.page, `${base}/run/${row.address}`); assert.equal(now.run.players[0].name, "Baker p1");
+  const page = await text("/");
+  assert.match(page, /Replay · 2 days ago/);
+  assert.doesNotMatch(page, /Every player and number here is made up/);
+  const selection = await json("/api/v1/now/selection");
+  assert.deepEqual(selection, { kind: "replay", address: run, playing: (await live.now()).playing });
+  assert.ok(page.includes(`data-playing="${selection.playing}"`));
+  beta.feed.add({ run, public: false }); await read(beta);
+  assert.equal((await json("/api/v1/now/selection")).kind, "sample");
+  assert.equal((await json(`/api/v1/runs/${row.address}`)).public, false);
 });
 
-test("the front page: live, an older public run, or a sample that says so", { skip }, async () => {
-  let now = await json("/api/v1/now"); assert.equal(now.kind, "sample"); assert.match(await text("/"), /made up/);
-  // A private one is never played, and neither is one from today.
-  const quick = (i: number, days: number) => hide(old(i, days)).filter((e) => e.e !== "hit" && e.e !== "heal" && e.e !== "miss");
-  const mine = randomUUID(), open = randomUUID(), today = randomUUID(); await batch(mine, 0, quick(1, 9), beta); await batch(today, 0, quick(2, 0), beta); beta.feed.add({ run: today, public: true }); await read(beta);
-  live = new Live(db); assert.equal((await live.now()).kind, "sample"); const row = await batch(open, 0, quick(0, 8), beta); beta.feed.add({ run: open, public: true }); await read(beta);
-  live = new Live(db); await stop(); await start();
-  now = await json("/api/v1/now"); assert.equal(now.kind, "replay"); assert.equal(now.when, "a week ago"); assert.equal(now.run.length, MADE[0].length); assert.equal(now.page, `${base}/run/${row.address}`);
-  const html = await text("/"); assert.match(html, /Replay/); assert.match(html, /a week ago/); assert.match(html, new RegExp(`class="cover" href="/run/${row.address}"`)); assert.doesNotMatch(html, /data-live/);
-  assert.equal(now.run.players[0].name, "Huck Ironside", "as it came"); for (const t of [html, JSON.stringify(now)]) assert.doesNotMatch(t, /sample-/);
-  beta.feed.add({ run: open, public: false }); await read(beta); assert.equal((await json("/api/v1/now")).kind, "sample", "taken back, and gone at once");
-  const id = randomUUID(), p = parts(old(0), 3), going = await batch(id, 0, p[0]); now = await json("/api/v1/now"); assert.equal(now.kind, "live"); assert.equal(now.page, `${base}/run/${going.address}`); assert.match(await text("/"), /data-live/);
+test("the front page rotates copies together, even when there is only one left", { skip }, async (t) => {
+  const a = randomUUID(), b = randomUUID();
+  for (const run of [a, b]) { await batch(run, 0, renamedCopy(3)); alpha.feed.add({ run, public: true }); await read(); }
+  let clock = Date.now();
+  t.mock.method(Date, "now", () => clock);
+  const [first, together] = await Promise.all([live.now(), live.now()]);
+  assert.equal(first.kind, "replay");
+  assert.equal(first.playing, together.playing);
+  assert.equal(first.address, together.address);
+  const advance = () => { clock += (first.run.length / SPEED + 20) * 1000; };
+  advance();
+  const second = await live.now();
+  assert.equal(second.address, first.address === a ? b : a);
+  alpha.feed.add({ run: first.address!, public: false }); await read();
+  advance();
+  const repeat = await live.now();
+  assert.equal(repeat.address, second.address);
+  assert.notEqual(repeat.playing, second.playing);
+  alpha.feed.add({ run: repeat.address!, public: false }); await read();
+});
+
+test("the front page keeps a fight to its outcome and drops an unlisted run", { skip }, async (t) => {
+  const copy = randomUUID(), replay = renamedCopy(2);
+  await batch(copy, 0, replay); alpha.feed.add({ run: copy, public: true }); await read();
+  const clock = Date.now();
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => clock + elapsed);
+  const now = await live.now(), fight = now.run.attempts[0];
+  assert.equal(now.kind, "replay");
+  const first = randomUUID(), next = randomUUID(), events = quick(0, 0);
+  const pull = events.findIndex((e) => e.e === "pull"), over = events.findIndex((e) => e.e === "over");
+  await batch(first, 0, events.slice(0, pull + 1)); alpha.feed.add({ run: first, public: true }); await read();
+  assert.equal((await live.now()).kind, "replay");
+  elapsed = (fight.length + 1) * 1000 / SPEED;
+  assert.equal((await live.now()).address, first);
+  await batch(next, 0, events.slice(0, pull)); alpha.feed.add({ run: next, public: true }); await read();
+  assert.equal((await live.now()).address, first);
+  await batch(next, 1, events.slice(pull, pull + 1));
+  assert.equal((await live.now()).address, first);
+  await batch(first, 1, events.slice(pull + 1, over + 1));
+  assert.deepEqual(await json("/api/v1/now/selection"), { kind: "live", address: next, playing: "" });
+  assert.match(await text("/"), /data-live/);
+  alpha.feed.add({ run: next, public: false }); await read();
+  assert.equal((await live.now()).address, first);
+  for (const run of [first, copy]) alpha.feed.add({ run, public: false });
+  await read(); assert.equal((await live.now()).kind, "sample");
 });
 
 test("the pretend server, and pages that say it's made up", { skip }, async () => {

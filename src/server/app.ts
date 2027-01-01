@@ -51,6 +51,10 @@ export function makeApp(c: Config, db: Store, live: Live) {
 
   app.get("/", async (_, res) => { const now = await live.now(), runs = await full(await db.publicRuns()); res.send(pages.home(view(res), now, runs, now.kind === "sample")); });
   app.get("/api/v1/runs", async (_, res) => void res.json({ runs: (await full(await db.publicRuns())).map((r) => api.brief(r)) }));
+  app.get("/api/v1/now/selection", async (_, res) => {
+    const { kind, address, playing } = await live.now();
+    res.json({ kind, address: address ?? "", playing: playing ?? "" });
+  });
   app.get("/api/v1/now", async (_, res) => { const n = await live.now(), { startedAt: _s, ...r } = n.run; res.json({ kind: n.kind, ...(n.address ? api.to("runs", n.address) : {}), ...(n.when ? { when: n.when } : {}), at: n.at, speed: n.speed, run: r }); });
   app.get("/how", (_, res) => void res.send(pages.howPage(view(res), KEEP_DAYS)));
 

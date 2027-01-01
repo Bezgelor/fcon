@@ -8,7 +8,7 @@ import { MADE, stream } from "./sample.ts";
 /** What a page gets while it's open: the whole run once, then only what's new. */
 export type Tell = (event: "run" | "more" | "over", data: unknown) => void;
 interface Open { id: string; address: string; b: RunBuilder; next: number; watchers: Map<Tell, { health: number }> }
-export interface Now { kind: "live" | "replay" | "sample"; address?: string; run: Run; at: number; speed: number; when: string }
+export interface Now { playing?: string; kind: "live" | "replay" | "sample"; address?: string; run: Run; at: number; speed: number; when: string }
 
 export const QUIET_MINUTES = 5, SPEED = 10, MOST_BATCH = 1024 * 1024;
 const LOST_MINUTES = 60;
@@ -21,7 +21,9 @@ export class Live {
   private readonly turn = new Map<string, Promise<unknown>>();
   /** When we last had everything a server had to say. */
   private readonly current = new Map<string, number>();
-  private playing: { run: Run; kind: "replay" | "sample"; key?: string; address?: string; when: string; since: number } | undefined;
+  private featured?: string;
+  private choosing?: Promise<Now>;
+  private playing: { run: Run; kind: "replay" | "sample"; key?: string; address?: string; when: string; since: number; switchAt?: number } | undefined;
   constructor(db: Store) { this.db = db; }
 
   /** One at a time for each run. */
@@ -76,7 +78,7 @@ export class Live {
         return `${x.line ? `Event ${x.line}: ` : ""}${x.message}`;
       }
       let kept: { id: string; address: string };
-      try { kept = await this.db.keep(server.id, key, n, text, b, who); } catch (x) { this.open.delete(k); this.tellAll(o, true); throw x; }
+      try { kept = await this.db.keep(server.id, key, n, text, b, who); } catch (x) { this.open.delete(k); if (o) for (const tell of o.watchers.keys()) tell("over", {}); throw x; }
       if (!o) this.open.set(k, (o = { ...kept, b, next: 0, watchers: new Map() }));
       o.next = n + 1;
       this.tellAll(o, b.over);
@@ -101,23 +103,18 @@ export class Live {
       await this.inTurn(k, async () => this.cut(await this.load(row), k));
     }
   }
-  /** A player goes by another name now. What's in memory has to follow. */
-  call(server: Server, who: string, name: string, alone: boolean): Promise<void> { return this.everywhere(server, () => this.db.call(server.id, who, name, alone), (b) => b.call(who, name, alone)); }
-  async setPublic(server: Server, key: string, on: boolean): Promise<void> { await this.db.setPublic(server.id, key, on); if (!on && this.playing?.key === `${server.id}/${key}`) this.playing = undefined; }
-  private async everywhere(server: Server, kept: () => Promise<void>, open: (b: RunBuilder) => void): Promise<void> {
-    // Every run of this server waits, so no batch slips in between the two.
-    let go = () => {};
-    const done = new Promise<void>((r) => { go = r; }), mine = [...this.open.keys()].filter((k) => k.startsWith(server.id + "/"));
-    await Promise.all(mine.map((k) => new Promise<void>((here) => void this.inTurn(k, async () => { here(); await done; }))));
-    try { await kept(); for (const k of mine) { const o = this.open.get(k); if (o) open(o.b); } } finally { go(); }
-    this.playing = undefined;
+  async setPublic(server: Server, key: string, on: boolean): Promise<void> {
+    await this.db.setPublic(server.id, key, on);
+    // Discard a selection still being read when the listing changed.
+    if (this.choosing) await this.choosing;
+    if ((!on && this.playing?.key === `${server.id}/${key}`) || (on && this.playing?.kind === "sample")) this.playing = undefined;
   }
-
   private tellAll(o: Open | undefined, over: boolean): void {
     if (!o?.watchers.size) return;
-    if (over) { for (const tell of o.watchers.keys()) tell("over", {}); o.watchers.clear(); return; }
     const run = bare(o.b.run());
     for (const [tell, seen] of o.watchers) { tell("more", more(run, seen.health)); seen.health = run.health.length; }
+    // The final batch may be the only one that records the outcome.
+    if (over) { for (const tell of o.watchers.keys()) tell("over", {}); o.watchers.clear(); }
   }
   /** Starts telling a page what happens. Returns how to stop. */
   async watch(row: Row, tell: Tell): Promise<() => void> {
@@ -129,16 +126,39 @@ export class Live {
   /** The run on a page: finished ones from the database, live ones from memory. */
   async full<T extends Row>(row: T): Promise<T & { run: Run }> { return { ...row, run: row.run ?? (await this.load(row)).b.run() }; }
 
-  /** What the front page plays: a public run that's going on, or an older one. Everyone sees the same. */
-  async now(): Promise<Now> {
-    const live = (await this.db.publicLive()).at(-1);
-    if (live) { const s = await this.full(live); return { kind: "live", address: s.address, run: bare(s.run), at: s.run.length, speed: 1, when: "" }; }
+  /** One selection and one replay clock for everyone watching the front page. */
+  now(): Promise<Now> {
+    return this.choosing ??= this.choose().finally(() => { this.choosing = undefined; });
+  }
+  private async choose(): Promise<Now> {
+    const rows = await this.db.publicLive();
+    const live = (await Promise.all(rows.map((row) => this.load(row)))).filter((o) => !o.b.replay && !o.b.over);
+    const fights = live.filter((o) => o.b.fighting);
+    const pool = fights.length ? fights : live;
+    const next = pool.find((s) => s.address === this.featured) ?? pool.at(-1);
     let p = this.playing;
-    if (!p || Date.now() - p.since > (p.run.length / SPEED + REST) * 1000) {
-      const old = await this.db.forReplay();
-      this.playing = p = old ? { run: bare(old.run), kind: "replay", key: `${old.server_id}/${old.key}`, address: old.address, when: ago(old.run.startedAt, Date.now()), since: Date.now() } : { run: bare(made()), kind: "sample", when: "", since: Date.now() };
+    const t = Date.now();
+    // Remember the end of the current attempt even if polling skips the gap between attempts.
+    if (p?.kind === "replay" && next && p.switchAt === undefined) {
+      const at = (t - p.since) * SPEED / 1000;
+      const fight = p.run.attempts.find((a) => a.start <= at && at < a.start + a.length);
+      p.switchAt = fight ? p.since + (fight.start + fight.length) * 1000 / SPEED : t;
     }
-    return { kind: p.kind, ...(p.address ? { address: p.address } : {}), run: p.run, at: Math.min(p.run.length, ((Date.now() - p.since) / 1000) * SPEED), speed: SPEED, when: p.when };
+    if (next && t >= (p?.switchAt ?? t)) {
+      this.playing = undefined;
+      this.featured = next.address;
+      const run = bare(next.b.run());
+      return { kind: "live", address: next.address, run, at: run.length, speed: 1, when: "" };
+    }
+    this.featured = undefined;
+    if (p && !next) p.switchAt = undefined;
+    if (!p || t - p.since >= (p.run.length / SPEED + REST) * 1000) {
+      const old = await this.db.forReplay(p?.address);
+      const run = bare(old?.run ?? made());
+      const since = Date.now() - (run.attempts[0]?.start ?? 0) * 1000 / SPEED;
+      this.playing = p = old ? { run, kind: "replay", key: `${old.server_id}/${old.key}`, address: old.address, when: ago(run.startedAt, t), since } : { run, kind: "sample", when: "", since };
+    }
+    return { playing: String(p.since), kind: p.kind, ...(p.address ? { address: p.address } : {}), run: p.run, at: Math.min(p.run.length, ((Date.now() - p.since) / 1000) * SPEED), speed: SPEED, when: p.when };
   }
 }
 /** A made-up run, for a site that has none of its own yet. */

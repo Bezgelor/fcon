@@ -47,7 +47,7 @@ Comparing two runs has an API counterpart too. A page for each dungeon could fol
   address is random and too long to guess, and search engines are told to stay out.
 - **Links only go down:** from a player or a guild to their runs. A run never links to its players or guilds, because one shared
   run would then open everything they've done.
-- **A guild's page shows the runs where more than half the group is from that guild** (Jason, December 30). When a player no longer has a guild, their older runs are counted again and can leave the page.
+- **A guild's page shows the runs where more than half the group is from that guild** (Jason, December 30). Membership is counted as it was recorded in each run.
 - **An address is the id from the feed** (Jason, December 31), which the game server makes for the feed alone and uses nowhere else. So
   the portal links to a page without asking FCON, and the server can replace an id without touching its own data. FCON then sees somebody
   new: carrying older runs over to the new id needs a line in the feed, and that comes with "asking for a new address".
@@ -68,7 +68,7 @@ database, and pages read only from there. All the fight detail comes along.
 Bezgelor offers one feed and sends nothing by itself. FCON is one client among several.
 
 - The game server doesn't need to know who reads, or how far they are. A slow client can't hold it up.
-- A name that changes later is a line in the feed, and every client has to follow it.
+- A run keeps the first name and guild sent for each character, including when a client reads the run later.
 - The first version has one key and a few fixed limits. Keys for each client, more limits, and rules for clients are
   [the first ticket](https://github.com/Bezgelor/fcon/issues/1), as Jason asked. Nobody but FCON gets a key before that.
 
@@ -94,7 +94,7 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
     run, never one hit. It has its own few connections.
   - Clients read that database and nothing else. It keeps the last days.
   - Events are lost only when the box is full, and always marked with a `gap`.
-  - A new name also goes into what's still in the letterbox.
+  - A change in privacy never rewrites a stored batch.
 
 **One protocol for every server project** (Jason, December 30)
 - [The protocol](../protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its feed in Elixir, and another project may use Rust or C#.
@@ -116,17 +116,17 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
 - **A run is private:** the group sees it, and anyone they give the link to. It can be made public.
 - **Names:** everyone who can open a run sees the character and guild names in it, also when it's public. Jason: "we'll adjust
   as we need to." The names are the ones the server sends.
-- **While a public run is going on,** the front page shows it live.
-- **When there's none, it plays an older public run,** picked at random, with only a relative date: "5 days ago" or "a week ago". It's labeled as a
-  replay, and everyone sees the same one at the same moment, like a channel. A site with no older public runs plays a made-up one that says so.
+- **Live public runs come first.** Prefer an active boss fight. Keep the same fight through the outcome unless the group takes down the listing.
+- **If no public run is live,** play a public copy marked `replay: true` by its server. Pick from the past 14 days, at least a day old.
+  Start at the first pull and label the replay with its relative age. Avoid repeating a copy when another is available.
+  Switch to live at the end of the current attempt. Everyone follows the same selection. With no eligible copy, show a labeled sample.
 - The group's leader makes a run public in the portal. Anyone in the group can turn that off again.
 
 **Being anonymous is the game server's job** (Jason, December 30: "Anonymization/optout is the job of the emitter and not FCON. FCON just reads and
 reports.")
 - **To FCON, a player is an id and a name, and both are opaque.** It shows what comes and can't tell who is anonymous.
 - **It's a choice for each character,** made in the portal, at any time and before the first run. Everyone starts with their own name.
-- **The id never changes, only the name does.** So one line in the feed covers a renamed character and an anonymous one, and FCON puts the new name
-  into every run it has.
+- **Privacy changes apply to future runs only.** The character ID stays the same. Switching back to named play keeps the alias and missing guild in earlier anonymous runs.
 - An anonymous character always has the same made-up name and no guild. Its page stays. Someone who learns whose it is will know it in other runs, too.
 - **Copies for the front page also come from the game server.** Bezgelor offers some older runs once more as public runs, with other names, ids that
   are used once, and no time of day.
@@ -176,7 +176,7 @@ reports.")
 | Part | Where | Size | Note |
 |---|---|---|---|
 | Reader and live pages | FCON | Built | Reads the feed, keeps the run, and draws it as it grows |
-| Front page replay | FCON | Built | Plays older public runs as they are |
+| Front page replay | FCON | Built | Plays recent public copies with replacement names and IDs |
 | Notes and feed | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
 | Player and guild pages, and the API | FCON | Built | The same data as the pages |
 | Addresses, anonymous characters, and making runs public | Bezgelor portal | Small | The switch and the privacy page come before the first run is recorded |
@@ -207,7 +207,7 @@ To run it: one small web service, one database, and backups.
 |---|---|
 | The signal slows down fights | Nothing is collected when nobody listens, events are dropped before a fight waits, and a crowd test comes first |
 | More data than expected | Measure on a private world. Keep the full detail for a limited time and the results for good |
-| Players don't want to be shown | Runs are private at first, everyone can opt out, and that covers older runs too |
+| Players don't want to be shown | Runs start unlisted. Choosing an alias affects future runs only |
 | Somebody passes on a player's address | The page can be read, never changed. A new address comes later, so until then we replace one by hand when asked |
 | A public live run shows where players are | The leader decides, and anyone in the group can undo it |
 | No other server project offers a feed | FCON works with Bezgelor alone. The addon stays possible |

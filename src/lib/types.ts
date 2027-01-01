@@ -6,6 +6,8 @@ export interface Run {
   difficulty: string;
   /** A world boss: whoever was there, not one group. */
   crowd?: true;
+  /** The server supplied a separate copy with replacement names and IDs. */
+  replay?: true;
   place: string;
   /** When the run started, in milliseconds since 1970. */
   startedAt: number;

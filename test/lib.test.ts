@@ -98,11 +98,16 @@ test("a replay never knows more than its moment", () => {
   assert.deepEqual([0.5, 1, 5, 7, 20, 40, 400].map((d) => ago(NOW - d * 86_400_000, NOW)), ["today", "a day ago", "5 days ago", "a week ago", "2 weeks ago", "a month ago", "a year ago"]);
 });
 
-test("a player with another name", () => {
-  const b = build(stream(MADE[0], NOW)), guild = b.run().players[0].guild; b.call("sample-huck-ironside", "Huck Hawk");
-  assert.deepEqual(b.run().players[0], { cls: "Warrior", role: "Tank", name: "Huck Hawk", guild }); assert.doesNotMatch(JSON.stringify(b.run()), /Ironside/);
-  b.call("sample-huck-ironside", "Anonymous 482137", true); b.call("somebody-else", "X", true);
-  const r = b.run(); assert.deepEqual(r.players[0], { cls: "Warrior", role: "Tank", name: "Anonymous 482137" }); assert.equal(b.whos()[0].who, "sample-huck-ironside"); assert.equal(b.whos()[0].guild, undefined); assert.equal(r.players[1].name, "Marla Finch");
+test("a returning player keeps their first identity even when a lookup arrived late", () => {
+  const b = build(START);
+  b.push({ t: 1, e: "player", id: "p2", class: "medic", who: "same-player", name: "Anonymous 482137" });
+  b.push({ t: 2, e: "leave", id: "p2" });
+  b.push({ t: 3, e: "guild", id: "g1", who: "guild-one", name: "Paper Tigers" });
+  b.push({ t: 3, e: "player", id: "p2", class: "medic", who: "same-player", name: "Marla", guild: "g1", role: "healer" });
+  b.push({ t: 3, e: "player", id: "p1", class: "warrior", who: "who-number-1", name: "Anonymous 123456" });
+  assert.deepEqual(b.run().players[1], { cls: "Medic", role: "Healer", name: "Anonymous 482137" });
+  assert.equal(b.run().players[0].name, "Huck");
+  assert.equal(b.whos()[1].guild, undefined);
 });
 
 test("player and guild numbers", () => {

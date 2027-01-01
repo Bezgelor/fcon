@@ -9,7 +9,9 @@ import type { Event } from "../src/lib/build.ts";
 import { makeApp } from "../src/server/app.ts";
 import { readConfig } from "../src/server/config.ts";
 import { Store } from "../src/server/db.ts";
-import { Live, SPEED } from "../src/server/live.ts";
+import { AFTER } from "../src/lib/fight.ts";
+import { reel } from "../src/lib/play.ts";
+import { Live } from "../src/server/live.ts";
 import { feedAddress, readOnce, Readers } from "../src/server/feed.ts";
 import { Feed, play, seed } from "../src/server/pretend.ts";
 import { MADE, stream } from "../src/server/sample.ts";
@@ -145,6 +147,20 @@ test("watching a run", { skip }, async () => {
   assert.ok(got.split("event: more").length > 2); assert.doesNotMatch(got, /sample-huck|"detail"/); assert.match(await (await fetch(at)).text(), /^event: over/);
 });
 
+test("a fight blow by blow: as it happens, and later", { skip }, async () => {
+  const id = randomUUID(), l = hide(old(0)), cut = (i: number) => l.findIndex((e) => e.e === "over" && e.fight === i) + 1, mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, p = [l.slice(0, mid), l.slice(mid, cut(2)), l.slice(cut(2))], api = `/api/v1/runs/${id}/fights`;
+  await batch(id, 0, p[0]); assert.equal((await get(`${api}/2`)).status, 404, "still going on"); const first = await json(`${api}/1`); assert.equal(first.attempt, 0); assert.deepEqual(first.cast, [0, 1, 2, 3, 4]);
+  await stop(); await start();
+  const res = await reach(`${base}/api/v1/runs/${id}/live`), reader = res.body!.pipeThrough(new TextDecoderStream()).getReader(); let got = "";
+  const until = async (s: string) => { while (!got.includes(s)) { const r = await reader.read(); if (r.done) break; got += r.value; } }; await until("event: beats"); await batch(id, 1, p[1]); await batch(id, 2, p[2]); await until("event: over");
+  const told = got.split("event: beats\ndata: ").slice(1).map((x) => JSON.parse(x.split("\n")[0])); assert.equal(told[0].whole, true); assert.equal(told[0].attempt, 1);
+  const later = await json(`${api}/2`); assert.deepEqual(told.slice(0, 2).flatMap((x) => x.beats), later.beats, "the same, also for somebody who came after a restart"); assert.deepEqual(await json(`${api}/2`), later);
+  const plain = await reach(`${base}${api}/2`, { headers: { "accept-encoding": "identity" } }); assert.equal(plain.headers.get("content-encoding"), null); assert.deepEqual(await plain.json(), later);
+  for (const x of ["0", "9", "x", "-1", "1.5"]) assert.equal((await get(`${api}/${x}`)).status, 404, x); assert.doesNotMatch(JSON.stringify(later), /sample-/);
+  const page = await text(`/run/${id}?attempt=2`); assert.match(page, /data-watch="\/api\/v1\/runs\/[\w-]+\/fights\/2"/); assert.match(page, /aria-label="Healer"/);
+  await db.pool.query("DELETE FROM batches b USING runs r WHERE r.id = b.run_id AND r.key = $1", [id]); await stop(); await start(); assert.equal((await get(`${api}/2`)).status, 404, "the recording is gone");
+});
+
 test("players and guilds have their own pages", { skip }, async () => {
   const player = at("player", "sample-huck-ironside"), guild = at("guild", "sample-paper-tigers");
   // The first server has the address. Another one with the same id takes nothing over.
@@ -195,7 +211,7 @@ test("the front page only replays recent public copies, from the first pull", { 
   for (const stream of [quick(0), renamedCopy(0), renamedCopy(20)]) {
     const run = randomUUID(); await batch(run, 0, stream, beta); beta.feed.add({ run, public: true }); await read(beta);
   }
-  assert.equal((await json("/api/v1/now")).kind, "sample"); assert.match(await text("/"), /Sample.*made-up run/);
+  assert.equal((await json("/api/v1/now")).kind, "sample"); const made = await json("/api/v1/now/selection"), film = await json(`/api/v1/now/fights/1?playing=${made.playing}`); assert.ok(film.beats.length > 100); assert.equal((await get("/api/v1/now/fights/1?playing=1")).status, 404); assert.match(await text("/"), /Sample.*made-up run/);
   const run = randomUUID(), row = await batch(run, 0, renamedCopy(2), beta);
   beta.feed.add({ run, public: true }); await read(beta);
   const now = await json("/api/v1/now");
@@ -222,7 +238,7 @@ test("the front page rotates copies together, even when there is only one left",
   assert.equal(first.kind, "replay");
   assert.equal(first.playing, together.playing);
   assert.equal(first.address, together.address);
-  const advance = () => { clock += (first.run.length / SPEED + 20) * 1000; };
+  const advance = () => { clock += (reel(first.run).length + 20) * 1000; };
   advance();
   const second = await live.now();
   assert.equal(second.address, first.address === a ? b : a);
@@ -246,7 +262,7 @@ test("the front page keeps a fight to its outcome and drops an unlisted run", { 
   const pull = events.findIndex((e) => e.e === "pull"), over = events.findIndex((e) => e.e === "over");
   await batch(first, 0, events.slice(0, pull + 1)); alpha.feed.add({ run: first, public: true }); await read();
   assert.equal((await live.now()).kind, "replay");
-  elapsed = (fight.length + 1) * 1000 / SPEED;
+  const tape = reel(now.run); elapsed = (tape.wall(fight.start + fight.length + AFTER) - tape.wall(fight.start) + 1) * 1000;
   assert.equal((await live.now()).address, first);
   await batch(next, 0, events.slice(0, pull)); alpha.feed.add({ run: next, public: true }); await read();
   assert.equal((await live.now()).address, first);

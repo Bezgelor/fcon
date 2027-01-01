@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { bossPanel, bossSmall, figure, star } from "../lib/doodles.ts";
+import { bossPanel, bossSmall, figure, sign, star } from "../lib/doodles.ts";
+import { cast, parts, SHOWN } from "../lib/fight.ts";
 import { hasGraph } from "../lib/graph.ts";
 import { hasMap } from "../lib/map.ts";
 import { filters, smallArrow } from "../lib/pencil.ts";
@@ -51,16 +52,18 @@ function runRow(s: Full, v: View): Html {
 }
 
 /** The map, or for places nobody has drawn yet, the health graph alone. */
-function sheet(r: Run, o: { link?: boolean; selected?: number; graph: boolean; tag?: Html }): Html {
+function sheet(r: Run, o: { link?: boolean; href?: string; selected?: number; graph: boolean; tag?: Html }): Html {
   const [a, b] = verdict(r), mapped = hasMap(r), attrs = html`data-selected="${o.selected ?? -1}" data-link="${o.link ? 1 : ""}"`, drawn = o.graph || !mapped;
-  return html`<div class="sheet${mapped ? "" : " flat"}">${o.tag ?? ""}<p class="verd h wx" data-verdict>${a}<span>${b}</span></p>${mapped ? html`<div data-draw="map" class="mapbox" ${attrs}></div>` : ""}${drawn ? html`<div class="graph">${o.graph ? tape(r.players.length === 1 ? "How the player held up" : r.crowd ? "How everyone held up" : "How the group held up") : ""}${hasGraph(r) || r.live ? html`<div data-draw="graph" class="graphbox" ${attrs}></div>` : html`<p class="note tight pad">Health: not recorded by this server.</p>`}</div>` : ""}</div>`;
+  // A fight that's going on plays in place of the map (src/client/fight.ts).
+  const top = html`<p class="verd h wx" data-verdict>${a}<span>${b}</span></p>${mapped ? html`<div data-draw="map" class="mapbox" ${attrs}></div>` : ""}`;
+  return html`<div class="sheet${mapped ? "" : " flat"}">${o.tag ?? ""}<div class="fv" data-stage hidden></div>${o.href ? html`<a class="cover" href="${o.href}" aria-label="Watch this run of ${r.place}">${top}</a>` : html`<div class="cover">${top}</div>`}${drawn ? html`<div class="graph">${o.graph ? tape(r.players.length === 1 ? "How the player held up" : r.crowd ? "How everyone held up" : "How the group held up") : ""}${hasGraph(r) || r.live ? html`<div data-draw="graph" class="graphbox" ${attrs}></div>` : html`<p class="note tight pad">Health: not recorded by this server.</p>`}</div>` : ""}</div>`;
 }
 
 export function home(v: View, now: Now, runs: Full[], sampleLive: boolean): string {
-  const tag = now.kind === "live" ? html`<p class="tag">${liveTag} ${now.run.place}</p>` : html`<p class="tag"><b>${now.kind === "replay" ? `Replay · ${now.when}` : "Sample"}</b> ${now.run.place}${now.kind === "sample" ? ", a made-up run" : ""}</p>`, view = sheet(now.run, { graph: false, tag });
+  const open = now.address ? html` <a href="/run/${now.address}">Open this run</a>` : "", tag = now.kind === "live" ? html`<p class="tag">${liveTag} ${now.run.place}${open}</p>` : html`<p class="tag"><b>${now.kind === "replay" ? `Replay · ${now.when}` : "Sample"}</b> ${now.run.place}${now.kind === "sample" ? ", a made-up run" : ""}${open}</p>`, view = sheet(now.run, { graph: false, tag, href: now.address && `/run/${now.address}` });
   return page(v, { title: "FCON", tab: "runs", api: "/api/v1/runs", sample: (sampleLive || runs.length > 0) && runs.every((s) => s.sample), main: html` data-now="${now.kind}" data-feature="${now.address ?? ""}" data-playing="${now.playing ?? ""}" data-at="${now.at.toFixed(1)}" data-speed="${now.speed}"${now.kind === "live" ? html` data-live="/api/v1/runs/${now.address}/live"` : ""}`,
     hero: html`<section class="hero"><h1 class="s">Do or die. Then see what happened.</h1><div><p>FCON draws every dungeon, expedition, and world boss fight on one map, while it's being played: each attempt, each death, and what caused it.</p><a class="act" href="/how">How it works</a></div></section>` },
-    html`${now.address ? html`<a class="cover" href="/run/${now.address}" aria-label="Watch this run of ${now.run.place}">${view}</a>` : view}${data("run", now.run)}
+    html`${view}${data("run", now.run)}
 <div class="wrap sec">${tape("Public runs")}
 ${runs.map((s) => runRow(s, v))}${runs.length ? html`<p class="note">A shaded arrow is a boss defeated, and a hollow arrow against a red line is a failed attempt. Runs on different servers or versions share this list, but they're never ranked against each other.</p>` : html`<p class="note">No public runs yet. A run is private until its group makes it public.</p>`}</div>`);
 }
@@ -68,9 +71,6 @@ ${runs.map((s) => runRow(s, v))}${runs.length ? html`<p class="note">A shaded ar
 /** The first names of a long list, and how many more there are. */
 const some = (l: string[], n = 8) => (l.length > n + 1 ? `${l.slice(0, n).join(", ")}, and ${l.length - n} others` : l.join(", "));
 const killed = (list: { by: string; n: number; who?: string }[]) => html`<div class="kls">${list.map((k) => html`<div class="kl">${raw(bossSmall(k.by))}<div><b>${k.by}</b><div data-draw="tally" data-n="${k.n}"></div>${k.who ? html`<small>${k.who}</small>` : ""}</div></div>`)}</div>`;
-
-/** With more players than this, the page draws eight for their damage and four for their healing. */
-const SHOWN = 12;
 
 function bossLoot(a: Attempt, who: (i: number) => string): Html | false {
   if (!a.loot?.length) return false;
@@ -91,11 +91,11 @@ export function runPage(v: View, s: Full, asked: number | undefined): string {
   const stat = html`<div class="stat s">${r.live ? "Live" : r.finished ? "Run complete" : r.missing && s.state === "cut" ? "Cut off" : "Not finished"}<small><span data-clock>${clock(r.length)}</span>, ${deaths(r)}</small></div>`;
   const hero = plainHero(r.place, `${day(r.startedAt, v.zone)}, ${hour(r.startedAt, v.zone)}. ${solo ? "Solo" : groupSize(r.players.length)} on ${serverName(r)}, ${r.difficulty}.`, stat);
   const a = r.attempts[at], here = r.deaths.filter((d) => d.attempt === at), sum = (l: number[]) => l.reduce((x, y) => x + y, 0), sec = Math.max(1, a?.length ?? 1);
-  const all = r.players.map((_, i) => i), crowd = all.length > SHOWN, most = (l: number[], n: number, not: number[] = []) => all.filter((i) => !not.includes(i)).sort((x, y) => l[y] - l[x]).slice(0, n);
-  const hard = a && crowd ? most(a.damage, 8) : [], shown = a && crowd ? [...hard, ...most(a.healing, SHOWN - 8, hard)] : all;
-  const attempts = a && html`<div class="wrap sec" id="attempts">${tape("Attempt by attempt")}<div class="tabs">${r.attempts.map((q, i) => html`<a href="?attempt=${i + 1}#attempts" data-soft${i === at ? raw(' aria-current="true"') : ""}>${little(q, i)}<span>${i + 1}. ${shortName(q.boss)}<small>${outcome(q)}, ${clock(q.length)}</small></span></a>`)}</div>
+  const all = r.players.map((_, i) => i), crowd = all.length > SHOWN, shown = cast(r, a), does = parts(r);
+  const role = (i: number) => { const d = does[i]; return d ? html`${raw(sign(d.role, d.role + (d.guessed ? ", going by what they did" : "")))} ` : ""; };
+  const attempts = a && html`<div class="wrap sec" id="attempts">${tape("Attempt by attempt")}<div class="tabs">${r.attempts.map((q, i) => html`<a href="?attempt=${i + 1}#attempts" data-soft${i === at ? raw(' aria-current="true"') : ""}>${little(q, i)}<span>${i + 1}. ${shortName(q.boss)}<small>${outcome(q)}, ${clock(q.length)}</small></span></a>`)}</div>${r.live || a.going ? "" : html`<div class="fv sheet own" data-fight hidden></div><p><button type="button" class="act ln" data-watch="/api/v1/runs/${s.address}/fights/${at + 1}" data-attempt="${at}">Watch this fight</button></p>`}
 <div class="att"><div class="boss">${raw(bossPanel(a.boss, a.won, a.left))}<div><h3>${a.boss}, attempt ${a.no}</h3><p class="h wx">${remark(r, at)}</p></div></div>
-<div><div class="pl5 hd"><span></span><span></span><span>Damage${hits ? "" : ": not recorded"}</span><span>Healing${heals ? "" : ": not recorded"}</span></div>${shown.map((i) => [r.players[i], i] as const).map(([p, i]) => html`<div class="pl5"><span class="fig">${raw(figure(p, here.some((d) => d.player === i), i))}</span><span><b>${who(i)}</b><small>${p.name ? p.cls : "Name hidden"}${p.guild ? `, ${p.guild}` : ""}</small></span>${hits ? pencilBar(a.damage[i] / Math.max(1, ...a.damage), short(a.damage[i]), i, "", "damage") : html`<span></span>`}${heals ? pencilBar(a.healing[i] / Math.max(1, ...a.healing), short(a.healing[i]), i + 9, "var(--o)", "healing") : html`<span></span>`}</div>`)}${crowd ? html`<p class="note">The eight with the most damage, and four more with the most healing. All ${r.players.length} are in the exact numbers below.</p>` : ""}</div></div>
+<div><div class="pl5 hd"><span></span><span></span><span>Damage${hits ? "" : ": not recorded"}</span><span>Healing${heals ? "" : ": not recorded"}</span></div>${shown.map((i) => [r.players[i], i] as const).map(([p, i]) => html`<div class="pl5"><span class="fig">${raw(figure(p, here.some((d) => d.player === i), i))}</span><span><b>${role(i)}${who(i)}</b><small>${p.name ? p.cls : "Name hidden"}${p.guild ? `, ${p.guild}` : ""}</small></span>${hits ? pencilBar(a.damage[i] / Math.max(1, ...a.damage), short(a.damage[i]), i, "", "damage") : html`<span></span>`}${heals ? pencilBar(a.healing[i] / Math.max(1, ...a.healing), short(a.healing[i]), i + 9, "var(--o)", "healing") : html`<span></span>`}</div>`)}${crowd ? html`<p class="note">The eight with the most damage, and four more with the most healing. All ${r.players.length} are in the exact numbers below.</p>` : ""}</div></div>
 ${bossLoot(a, who)}
 <details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${a.boss}, attempt ${a.no}, ${clock(a.length)}</h3>
 ${table("", ["Player", "Damage", "per sec.", "Healing", "per sec.", "Taken", "Deaths"], [...r.players.map((_, i) => [who(i), num(hits, a.damage[i]), hits ? whole(a.damage[i] / sec) : "", num(heals, a.healing[i]), heals ? whole(a.healing[i] / sec) : "", num(hits, a.taken[i]), here.filter((d) => d.player === i).length]), ...(solo ? [] : [[r.crowd ? "Everyone" : "Group", num(hits, sum(a.damage)), hits ? whole(sum(a.damage) / sec) : "", num(heals, sum(a.healing)), heals ? whole(sum(a.healing) / sec) : "", num(hits, sum(a.taken)), here.length]])])}

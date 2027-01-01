@@ -32,6 +32,7 @@ The tests create a database of their own there and drop it at the end. Without t
 | `src/server/feed.ts` | Reads the feeds of all servers |
 | `src/lib/build.ts` | Turns events into a run, a few events at a time |
 | `src/lib/play.ts` | A run at any moment, what a live page gets, and a run without names for the front page |
+| `src/lib/fight.ts` | One fight, blow by blow, and who does what in it |
 | `src/lib` | The rest: the sentences, the numbers, and the drawings. No server or browser code, so both use the same files |
 | `src/server/live.ts` | The runs that are going on, and who's watching |
 | `src/server` | Pages, the API, and the database |
@@ -51,7 +52,8 @@ No key is needed to read, and other websites may read it from a browser.
 |---|---|
 | `/` | `/api/v1/runs` for the public runs, `/api/v1/now` for what the front page is playing |
 | `/run/{id}` | `/api/v1/runs/{id}` |
-| | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more`, then `over` |
+| | `/api/v1/runs/{id}/live`: server-sent events while it's going on. `run` once, then `more` and `beats`, then `over` |
+| | `/api/v1/runs/{id}/fights/{number}`: one finished fight, blow by blow |
 | `/run/{id}/compare?with={id}` | `/api/v1/runs/{id}/compare?with={id}` |
 | `/player/{id}` | `/api/v1/players/{id}` |
 | `/guild/{id}` | `/api/v1/guilds/{id}` |

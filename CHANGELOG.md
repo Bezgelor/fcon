@@ -1,7 +1,11 @@
 # Release notes
 
-## Unreleased
+## 0.6.0 (January 1, 2027)
 
+- Watch the fight itself: while a boss fight is on, the front page and the run's page show the boss, everyone fighting it, and every blow, heal, and death as it lands. The boss empties as its health drops. Older fights have a "Watch this fight" button, and you can drag back to any moment.
+- Damage and healing stand side by side, for each second over the last ten, with a star on whoever leads. A rope between them shows whether healing keeps up with the damage coming in.
+- Everyone has a sign for tank, healer, or damage, and their class under their name. If your server doesn't send roles, FCON goes by what each player does, and the sign says so when you point at it.
+- Pick a player to follow only them. In a big crowd, the twelve who do the most are drawn, and the rest stand behind them.
 - Rankings are here: the fastest runs, the fewest deaths, and the fastest win over each boss, plus damage and healing per second for each boss and class. Only public runs count, every group and player is listed once with their best, and results are only ranked against others from the same server, version, place, difficulty, and group size. World bosses aren't ranked.
 - Your character page shows your own bests for each boss: wins, fastest win, and best and usual damage and healing. Once there are five others of your class to compare with, it also shows how many you're ahead of. Only your page shows that.
 - Every run has a list of everything that happened, which you can narrow down by attempt, player, ability, and kind. Each death links to what came in its last ten seconds, with health.

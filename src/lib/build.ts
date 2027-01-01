@@ -190,6 +190,7 @@ export class RunBuilder {
 
   /** The front page can choose a fight without copying every group's full history. */
   get fighting(): boolean { return this.fights.size > 0; }
+  get size(): number { return this.people.length; }
   get replay(): boolean { return !!this.r?.replay; }
 
   /** The run so far. A copy, so it doesn't change while somebody is drawing it. */

@@ -8,6 +8,8 @@ import { roster, stats } from "../src/lib/stats.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
 import { readBatch } from "../src/server/check.ts";
+import { BOSS, calls, Film, OTHER, parts, showing } from "../src/lib/fight.ts";
+import { reel } from "../src/lib/play.ts";
 import { MADE, stream } from "../src/server/sample.ts";
 
 const NOW = Date.UTC(2026, 11, 30), from = { realm: "Test", project: "Test" };
@@ -157,4 +159,44 @@ test("boss loot stays on its attempt, one row per stack, even when the next pull
   assert.throws(() => build([...first, { ...stack, to: "p1" }, award]), BadStream);
   for (const line of [{ ...stack, count: 0 }, { ...stack, item: -1 }, { ...award, count: 1.5 }, { ...award, to: undefined }])
     assert.throws(() => readBatch(JSON.stringify(line)), BadStream);
+});
+
+test("a fight's blows add up to the fight", () => {
+  for (const m of MADE) {
+    const all = stream(m, 1.7e12), b = new RunBuilder({ realm: "R", project: "P" }); for (const e of all) b.push(e); const r = b.run();
+    r.attempts.forEach((a, i) => {
+      const f = new Film(b.words()); for (const e of all) if (e.t >= Math.floor(a.start * 1000) && e.t <= (a.start + a.length) * 1000 + 1) f.push(e);
+      const sum = (kind: string, side: 2 | 3) => r.players.map((_, s) => f.beats.reduce((n, x) => n + (x[1] === kind && x[side] === s ? (x[5] as number) : 0), 0));
+      assert.deepEqual(sum("d", 2), a.damage); assert.deepEqual(sum("h", 2), a.healing); assert.deepEqual(sum("t", 3), a.taken);
+      assert.equal(f.beats.filter((x) => x[1] === "x").length, r.deaths.filter((d) => d.attempt === i).length); assert.ok(f.beats.every((x, j) => !j || x[0] >= f.beats[j - 1][0])); assert.equal(f.on, false);
+    });
+  }
+});
+
+test("a fight that's watched live is the same as one read later, and a new pull starts over", () => {
+  const all = stream(MADE[0], 1.7e12), f = new Film(), got: unknown[] = []; let pulls = 0;
+  for (const e of all) { f.push(e); if (e.e === "pull") { pulls++; got.length = 0; } got.push(...f.news()); if (e.e === "over") assert.deepEqual(got, f.beats); }
+  assert.equal(pulls, 5); f.push({ t: 9e6, e: "hit", from: "p1", to: "u1", n: 5 }); assert.deepEqual(f.news(), [], "nothing between fights");
+});
+
+test("a crowd's fight keeps the few we draw, and everybody's deaths", () => {
+  const f = new Film(); for (let i = 1; i <= 20; i++) f.push({ t: 0, e: "player", id: `p${i}` }); f.only = new Set([0, 1]);
+  const all: Event[] = [{ t: 0, e: "pull", fight: 1, units: ["u1", "u2"] }, { t: 10, e: "hit", from: "p1", to: "u1", n: 5 }, { t: 20, e: "hit", from: "p9", to: "u1", n: 5 }, { t: 30, e: "heal", from: "p9", to: "p2", n: 7 }, { t: 40, e: "health", of: { p1: 50, p9: 60, u1: 20, u2: 70 } }, { t: 45, e: "health", of: { u2: 10 } }, { t: 50, e: "death", id: "p9", by: "u1" }, { t: 60, e: "hit", from: "u7", to: "p1", n: 3 }, { t: 70, e: "hit", from: "p1", to: "u7", n: 3, crit: true }];
+  for (const e of all) f.push(e);
+  assert.deepEqual(f.beats, [[0.01, "d", 0, BOSS, "", 5, 0], [0.03, "h", 8, 1, "", 7, 0], [0.04, "H", [[0, 50]], 70], [0.05, "H", [], 20], [0.05, "x", BOSS, 8, "", 0, 0], [0.06, "t", OTHER, 0, "", 3, 0], [0.07, "d", 0, OTHER, "", 3, 1]]);
+});
+
+test("roles: what the server says, otherwise what they do", () => {
+  const made = (m: (typeof MADE)[number], bare = false) => { const b = new RunBuilder({ realm: "R", project: "P" }); for (const e of stream(m, 1.7e12)) { if (bare && e.e === "player") delete e.role; b.push(e); } return b.run(); };
+  for (const m of MADE.slice(0, 4).concat(MADE.slice(6))) { const said = parts(made(m)), guessed = parts(made(m, true)); assert.deepEqual(guessed.map((p) => p!.role), said.map((p) => p!.role)); assert.ok(said.every((p) => !p!.guessed) && guessed.every((p) => p!.guessed)); }
+  assert.deepEqual(parts({ ...made(MADE[0], true), attempts: [] }), [undefined, undefined, undefined, undefined, undefined], "nothing to go by yet"); assert.deepEqual(parts(made(MADE[4], true)), [undefined], "alone there are no roles");
+  assert.deepEqual(calls(["Huck Ironside", "Medic 1", "Medic 2", "Wren"]), ["Huck", "Medic 1", "Medic 2", "Wren"]);
+});
+
+test("a replay slows down for the fights and never jumps", () => {
+  for (const m of MADE) {
+    const b = new RunBuilder({ realm: "R", project: "P" }); for (const e of stream(m, 1.7e12)) b.push(e); const r = b.run(), c = reel(r);
+    for (let t = 0; t <= r.length; t += 3.7) assert.ok(Math.abs(c.at(c.wall(t)) - t) < 1e-6); assert.equal(c.at(0), 0); assert.equal(c.at(c.length + 99), r.length); assert.ok(c.length < r.length / 2);
+    const a = r.attempts[0]; assert.ok(Math.abs(c.wall(a.start + 30) - c.wall(a.start) - 10) < 1e-6); assert.equal(showing(r, a.start - 1), -1); assert.equal(showing(r, a.start), 0); assert.equal(showing(r, a.start + a.length + 1), 0); assert.equal(showing(r, a.start + a.length + 13), -1);
+  }
 });

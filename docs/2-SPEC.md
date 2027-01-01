@@ -147,6 +147,8 @@ reports.")
   takes the biggest risk out of the first version. Positions could add the true route later.
 - **Drawn once for each dungeon:** the ground, and one doodle for each boss. We draw them ourselves. No game art goes in.
 - **A place nobody has drawn yet** shows the health graph alone. Nobody sees an empty map.
+- **While a boss fight is on,** the fight takes the map's place: the boss, the players with their roles, each blow as it lands, and damage and
+  healing side by side. The outcome stays up for a moment, then the map comes back. (Jason, January 1)
 - **The handwriting** is a fixed list of sentences filled in from the data. It teases you, the bosses, and the ground,
   never the other players.
 
@@ -178,6 +180,7 @@ reports.")
 | Part | Where | Size | Note |
 |---|---|---|---|
 | Reader and live pages | FCON | Built | Reads the feed, keeps the run, and draws it as it grows |
+| Watching a fight | FCON | Built | Live on the front page and the run's page, and for any finished fight. Roles are worked out until a server sends them |
 | Front page replay | FCON | Built | Plays recent public copies with replacement names and IDs |
 | Notes and feed | Bezgelor | Medium | Needs a Bezgelor release. The performance work reads the design first |
 | Player and guild pages, and the API | FCON | Built | The same data as the pages |

@@ -1,3 +1,4 @@
+import { AFTER } from "./fight.ts";
 import type { Run } from "./types.ts";
 
 /** The run as it stood at a moment, for playing it again. Only what happened by then is in it. */
@@ -11,6 +12,24 @@ export function runAt(run: Run, t: number): Run {
       return a.start + a.length <= t ? attempt : { ...attempt, won: false, reset: false, going: true, length: t - a.start, left: a.boss_health.findLast((x) => x.t <= t)?.h ?? null };
     }),
     deaths: run.deaths.filter((d) => d.t <= t), health: run.health.filter((h) => h.t <= t) };
+}
+
+/** How fast a replay goes: fights are for watching, the way between them is only for the map. */
+export const FIGHT = 3, WALK = 30;
+/** A replay's own clock. `at` is the moment of the run after so many seconds of watching, `wall` the other way around. */
+export interface Reel { length: number; at(wall: number): number; wall(t: number): number }
+export function reel(run: Run): Reel {
+  const cuts: { t: number; w: number; speed: number }[] = [];
+  let t = 0, w = 0;
+  const go = (to: number, speed: number) => { if (to > t) { cuts.push({ t, w, speed }); w += (to - t) / speed; t = to; } };
+  for (const a of [...run.attempts].sort((x, y) => x.start - y.start)) { go(Math.min(a.start, run.length), WALK); go(Math.min(a.start + a.length + AFTER, run.length), FIGHT); }
+  go(run.length, WALK);
+  const end = w;
+  return {
+    length: end,
+    at: (x) => { const c = cuts.findLast((c) => c.w <= x); return c ? Math.min(run.length, c.t + (x - c.w) * c.speed) : 0; },
+    wall: (x) => { const c = cuts.findLast((c) => c.t <= x); return c ? Math.min(end, c.w + (x - c.t) / c.speed) : 0; },
+  };
 }
 
 /** What changed since the last look: a live page gets this about once a second. */

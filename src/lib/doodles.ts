@@ -1,5 +1,5 @@
 import { BLUE, PAPER, PEN, RED, cross, esc, f1, hand, hatchBelow, stroke } from "./pencil.ts";
-import type { Player } from "./types.ts";
+import type { Player, Role } from "./types.ts";
 
 /** Our own drawings, about 120 wide around 0,0. No game art. `shape` is the outline that gets shaded, `lines` go on top. */
 interface Doodle { shape: string; lines: string; eyes?: boolean }
@@ -43,7 +43,7 @@ export function boss(name: string, left?: number): string {
 }
 export const isDrawn = (name: string): boolean => name in BOSSES;
 /** Where the shading stops for a share of health left. */
-const levelOf = (left: number) => 54 - (left / 100) * 122;
+export const levelOf = (left: number) => 54 - (left / 100) * 122;
 
 /** Two strokes through a boss that went down. */
 export const struck = stroke("M-60 54Q0-6 64-62M-56-58Q8 0 60 52", BLUE, 6, 'opacity="0.85"');
@@ -65,6 +65,11 @@ const GEAR: Record<string, string> = {
   Esper: "M10-36L25-48M-10-36L-22-26M29-54L34-66L39-54L34-42ZM-34-50L-31-58L-28-50L-31-42Z",
   Engineer: "M10-36L28-34M-10-36L8-28M4-38L34-38L34-29L4-29ZM34-36L46-36M34-31L46-31M-24 0L-24-14L-12-14L-12 0ZM-18-14L-18-20",
 };
+/** A small sign for what somebody does in the group: a shield, a cross, or a blade. */
+const SIGNS: Record<Role, [lines: string, color: string]> = {
+  Tank: ["M-7-8Q0-5 7-8C8 1 5 7 0 10C-5 7-8 1-7-8ZM0-4L0 5", BLUE], Healer: ["M0-8L0 8M-8 0L8 0", "var(--good)"], Damage: ["M-7 8L7-7M7-7L2-6M7-7L6-2M-8 3L-3 8", RED],
+};
+export const sign = (role: Role, title: string): string => `<svg class="sign" width="18" height="18" viewBox="-11 -11 22 22" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>${stroke(SIGNS[role][0], SIGNS[role][1], role === "Healer" ? 4.4 : 2.6)}</svg>`;
 /** On their back when they died, a question mark where the name isn't known. */
 export function figure(p: Player, dead: boolean, seed: number, width = 70): string {
   const body = `<path d="M-15-56C-16-79 16-79 15-56Z" fill="${BLUE}" fill-opacity="0.2"/>${stroke("M-19-55C-8-58 8-58 19-55M-15-56C-16-79 16-79 15-56M-10-54C-10-41 10-41 10-54M0-44L0-20M0-38L-10-36M0-38L10-36M0-20L-10 0L-16 0M0-20L10 0L16 0" + GEAR[p.cls], BLUE, 2.8)}${p.cls === "Medic" ? stroke("M0-73L0-62M-5.5-67.5L5.5-67.5", RED, 3) : ""}`;

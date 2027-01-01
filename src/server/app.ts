@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { gunzipSync, gzipSync } from "node:zlib";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
@@ -10,7 +11,7 @@ import { WHO as ADDRESS } from "./feed.ts";
 import { MOST_BATCH, type Live } from "./live.ts";
 import * as pages from "./pages.ts";
 
-const MOST_WATCHERS = 1000, MOST_FROM_ONE = 40;
+const READY = 24, MOST_WATCHERS = 1000, MOST_FROM_ONE = 40;
 
 export function makeApp(c: Config, db: Store, live: Live) {
   const app = express(), secure = c.baseUrl.protocol === "https:", root = new URL("../../../", import.meta.url), api = new Api(c.baseUrl), folder = (p: string) => fileURLToPath(new URL(p, root));
@@ -83,6 +84,25 @@ export function makeApp(c: Config, db: Store, live: Live) {
     return { run: s, asked, attempt, death, query, found: words ? await events(db, s.id, r, words, asked) : undefined };
   }, (res, x) => pages.eventsPage(view(res), x), (x) => api.events(x));
 
+  // One fight, blow by blow. A finished one never changes, so the last few are kept ready.
+  const ready = new Map<string, Buffer>();
+  const sendFight = (req: Request, res: Response, body: Buffer) => { res.type("json").vary("Accept-Encoding"); if (/\bgzip\b/.test(req.get("accept-encoding") ?? "")) res.set("Content-Encoding", "gzip").end(body); else res.end(gunzipSync(body)); };
+  const fights = limit(60);
+  app.get("/api/v1/runs/:a/fights/:n", fights, async (req, res) => {
+    const s = await run(String(req.params.a)), n = /^\d{1,4}$/.test(String(req.params.n)) ? Number(req.params.n) - 1 : -1, a = s?.run.attempts[n];
+    if (!s || !a || a.going) return lost(req, res);
+    const k = `${s.id}/${n}`;
+    let body = ready.get(k);
+    if (!body) {
+      const f = await live.fight(s, n);
+      if (!f) return lost(req, res);
+      body = gzipSync(JSON.stringify(f));
+      if (!s.run.live) { ready.set(k, body); if (ready.size > READY) ready.delete(ready.keys().next().value!); }
+    }
+    sendFight(req, res, body);
+  });
+  app.get("/api/v1/now/fights/:n", fights, (req, res) => { const f = live.sampleFight(String(req.query.playing), Number(req.params.n) - 1); f ? res.json(f) : lost(req, res); });
+
   both("/rankings", "rankings", () => db.ranked(), (res, x) => pages.rankingsPage(view(res), x), (x) => api.rankings(x));
   both("/rankings/board", "rankings/board", async (req): Promise<pages.Board | undefined> => {
     const q = req.query, text = (x: unknown) => (typeof x === "string" && x.length <= 200 ? x : ""), same: Same = { realm: text(q.realm), place: text(q.place), difficulty: text(q.difficulty), players: Number(text(q.players)), version: text(q.version) };
@@ -100,7 +120,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
   }, (res, x) => pages.playerPage(view(res), x), (x) => api.player(x));
   both("/guild/:a", "guilds/:a", async (req) => { const address = String(req.params.a), g = await db.ofGuild(address); return g && { address, ...g, runs: await full(g.runs) }; }, (res, x) => pages.guildPage(view(res), x), (x) => api.guild(x));
 
-  /* A run while it's going on, as server-sent events: `run` once, then `more`, then `over`. */
+  /* A run while it's going on, as server-sent events: `run` once, then `more` and `beats` (src/lib/fight.ts), then `over`. */
   const watchers = new Map<string, number>();
   let all = 0;
   app.get("/api/v1/runs/:a/live", async (req, res) => {

@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.8.1 (January 1, 2027)
+
+Graphs for older runs
+
+- Runs from before the last update get their graphs as well. Working them out had stopped early.
+
 ## 0.8.0 (January 1, 2027)
 
 See when it happened

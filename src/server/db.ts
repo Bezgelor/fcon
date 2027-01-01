@@ -122,6 +122,8 @@ export class Store {
   /** A run that was worked out again from its whole recording, or only marked when that's gone. */
   async again(id: string, run: Run, words?: Words, texts: string[] = [], over?: Curves[]): Promise<void> {
     await this.all(async (c) => {
+      // It may have been tidied away in the meantime.
+      if (!(await c.query("SELECT 1 FROM runs WHERE id = $1 FOR UPDATE", [id])).rowCount) return;
       for (const [n, text] of texts.entries()) await c.query("UPDATE batches SET t0 = $3, t1 = $4 WHERE run_id = $1 AND n = $2", [id, n, ...span(text)]);
       if (words) await c.query("UPDATE runs SET run = $2 WHERE id = $1", [id, JSON.stringify(run)]);
       await this.mark(c, id, run, words, over);

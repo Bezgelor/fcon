@@ -351,6 +351,14 @@ test("damage by target, and attempts added up", { skip }, async () => {
   for (const q of ["sum=x", "sum=won&boss=9", "sum=won&sum=all"]) assert.equal((await get(`${api}/totals?${q}`)).status, 404); assert.equal((await get(`/api/v1/runs/${randomUUID()}/totals`)).status, 404);
 });
 
+test("a run that's tidied away during an update doesn't stop the others", { skip }, async () => {
+  const [gone, stays] = [await ranked(0, { as: "-gone" }), await ranked(0, { as: "-stays" })], ids = [(await db.at(gone))!.id, (await db.at(stays))!.id];
+  await db.pool.query("UPDATE runs SET marked = 0 WHERE id = ANY($1)", [ids]); await db.pool.query("DELETE FROM graphs WHERE run_id = ANY($1)", [ids]);
+  const was = db.batches; db.batches = async (id) => { const l = await was.call(db, id); if (id === ids[0]) await db.pool.query("DELETE FROM runs WHERE id = $1", [id]); return l; };
+  try { await live.catchUp(); } finally { db.batches = was; }
+  assert.equal((await get(`/api/v1/runs/${gone}`)).status, 404); assert.ok((await json(`/api/v1/runs/${stays}/graphs/1`)).lines.length);
+});
+
 test("one fight over time: while it goes on, later, and after the recording is gone", { skip }, async () => {
   const id = randomUUID(), l = hide(old(0)), mid = l.findIndex((e) => e.e === "pull" && e.fight === 2) + 400, api = `/api/v1/runs/${id}`, total = (n: number[]) => Math.round(n.reduce((a, b) => a + b, 0));
   await batch(id, 0, l.slice(0, mid)); const going = await json(`${api}/graphs/2`); assert.ok(going.live && going.lines.length === 5); assert.match(await text(`/run/${id}?attempt=2`), /data-over="[^"]+\/graphs\/2" data-attempt="2" data-going="1"/);

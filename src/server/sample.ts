@@ -19,7 +19,7 @@ export function stream(m: Made, started: number): Event[] {
   const say = (t: number, e: string, rest: object = {}) => later.push({ t: Math.round(t * 1000), e, ...rest }), p = (s: number) => `p${s + 1}`;
   const ab = (name: string) => { if (!abilities.has(name)) { abilities.set(name, 1000 + abilities.size); first.push({ t: 0, e: "ability", id: 1000 + abilities.size - 1, name }); } return abilities.get(name)!; };
   const pick = (l: [string, number][]) => { let n = r() * l.reduce((a, x) => a + x[1], 0); return (l.find((x) => (n -= x[1]) < 0) ?? l[0])[0]; };
-  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "health"] });
+  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "health", "loot"] });
   if (m.guild) first.push({ t: 0, e: "guild", id: "g1", who: "sample-paper-tigers", name: "Paper Tigers" });
   m.group.forEach(([cls, role,,, name], i) => first.push({ t: 0, e: "player", id: p(i), class: cls, role, ...(i ? {} : { leader: true }), ...(name ? { who: id(name), name, ...(m.guild ? { guild: "g1" } : {}) } : {}) }));
   if (m.public) first.push({ t: 0, e: "public", on: true });
@@ -47,6 +47,7 @@ export function stream(m: Made, started: number): Event[] {
     }
     for (const [after, s, name] of f.dead) { const t = f.at + after; say(t - 0.01, "hit", { from: unit, to: p(s), ability: ab(name), n: Math.round(3000 + r() * 6000), over: Math.round(r() * 900) }); say(t, "death", { id: p(s), by: unit, ability: ab(name) }); deadAt.push([t, s]); }
     say(end, "over", { fight: n + 1, result: f.left ? "wiped" : "won", left: f.left });
+    if (!f.left) say(end, "loot", { fight: n + 1, boss: unit, drop: `d${n + 1}`, item: 900001 + n, name: ["Comet Boots", "Orbit Ring", "Starfall Gloves"][n % 3], count: 1, to: p(n % m.group.length) });
     for (const [, s] of f.dead) say(end + 9, "alive", { id: p(s) });
   });
   for (const [t, s] of m.falls ?? []) { say(t, "hit", { to: p(s), n: Math.round(8000 + r() * 4000), fall: true }); say(t, "death", { id: p(s), fall: true }); deadAt.push([t, s]); say(t + 20, "alive", { id: p(s) }); }

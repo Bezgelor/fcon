@@ -133,3 +133,28 @@ test("a world boss takes a crowd, up to the limit", () => {
   assert.throws(() => build(start(MOST_PLAYERS + 1)), BadStream);
   assert.equal("crowd" in build(START).run(), false);
 });
+
+test("boss loot stays on its attempt, one row per stack, even when the next pull starts", () => {
+  const first = [{ ...START[0], sends: [...START[0].sends, "loot"] }, ...START.slice(1), { t: 0, e: "pull", fight: 1, name: "Aethros", units: ["u1"] }, { t: 4000, e: "over", fight: 1, result: "won", left: 0 }];
+  const stack = { e: "loot", t: 4000, fight: 1, boss: "u1", drop: "d1", item: 555, count: 3 };
+  const award = { e: "award", t: 6000, drop: "d1", to: "p2", count: 1 };
+  const b = build([...first, stack, { ...stack, drop: "d2", to: "p1" }]), before = b.run();
+  b.push({ t: 5000, e: "pull", fight: 2, name: "Again", units: ["u1"] });
+  b.push(award);
+  b.push({ ...award, t: 7000, to: "p1", count: 2 });
+  const r = b.run(), loot = r.attempts[0].loot!;
+  assert.equal(loot.length, 2);
+  assert.equal(loot[0].count, 3);
+  assert.deepEqual(loot[0].awards, [{ t: 6, player: 1, count: 1 }, { t: 7, player: 0, count: 2 }]);
+  assert.deepEqual(loot[1].awards, [{ t: 4, player: 0, count: 3 }]);
+  assert.equal(r.attempts[1].loot, undefined);
+  assert.deepEqual(before.attempts[0].loot![0].awards, []);
+  assert.equal(runAt(r, 3).attempts[0].loot, undefined);
+  assert.equal(runAt(r, 5).attempts[0].loot![0].awards.length, 0);
+  assert.equal(runAt(r, 6).attempts[0].loot![0].awards.length, 1);
+  for (const line of [stack, { ...stack, drop: "d2", fight: 7 }, { ...stack, drop: "d2", boss: "p1" }, { ...award, count: 4 }, { ...award, drop: "bad" }, { ...award, to: "p9" }])
+    assert.throws(() => build([...first, stack, line]), BadStream);
+  assert.throws(() => build([...first, { ...stack, to: "p1" }, award]), BadStream);
+  for (const line of [{ ...stack, count: 0 }, { ...stack, item: -1 }, { ...award, count: 1.5 }, { ...award, to: undefined }])
+    assert.throws(() => readBatch(JSON.stringify(line)), BadStream);
+});

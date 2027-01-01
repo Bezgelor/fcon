@@ -29,6 +29,16 @@ export interface Run {
 export type Role = "Tank" | "Healer" | "Damage";
 export interface Player { cls: string; role?: Role; name?: string; guild?: string }
 
+/** One stack, including any portions already delivered. Player indices use this run's roster. */
+export interface Drop {
+  t: number;
+  boss: string;
+  item: number;
+  name?: string;
+  count: number;
+  awards: { t: number; player: number; count: number }[];
+}
+
 export interface Attempt {
   boss: string;
   /** Which attempt at this boss, from 1. */
@@ -48,6 +58,7 @@ export interface Attempt {
   damage: number[];
   healing: number[];
   taken: number[];
+  loot?: Drop[];
   detail?: { did: Use[]; took: Blow[] };
 }
 

@@ -70,6 +70,19 @@ const killed = (list: { by: string; n: number; who?: string }[]) => html`<div cl
 /** With more players than this, the page draws eight for their damage and four for their healing. */
 const SHOWN = 12;
 
+function bossLoot(a: Attempt, who: (i: number) => string): Html | false {
+  if (!a.loot?.length) return false;
+  const rows = a.loot.map((d) => {
+    const left = d.count - d.awards.reduce((n, w) => n + w.count, 0);
+    const portion = (label: string, n: number) => n === d.count ? label : `${label} × ${whole(n)}`;
+    const recipients = d.awards.map((w) => portion(who(w.player), w.count));
+    if (left) recipients.push(portion("Unknown", left));
+    const item = d.name ? `${d.name} (#${d.item})` : `Item #${d.item}`;
+    return [d.boss === a.boss ? item : `${item} · ${d.boss}`, whole(d.count), recipients.join(", ")];
+  });
+  return html`<div class="nums loot"><h3>Boss loot</h3>${table("left", ["Item", "Quantity", "Recipient"], rows)}</div>`;
+}
+
 export function runPage(v: View, s: Full, asked: number | undefined): string {
   const r = s.run, names = labels(r), solo = r.players.length === 1, last = r.attempts.length - 1, at = asked !== undefined && asked >= 0 && asked <= last ? asked : last, who = (i: number) => names[i];
   const heals = r.sends.includes("heal"), hits = r.sends.includes("hit"), num = (yes: boolean, n: number) => (yes ? whole(n) : "Not recorded");
@@ -81,6 +94,7 @@ export function runPage(v: View, s: Full, asked: number | undefined): string {
   const attempts = a && html`<div class="wrap sec" id="attempts">${tape("Attempt by attempt")}<div class="tabs">${r.attempts.map((q, i) => html`<a href="?attempt=${i + 1}#attempts" data-soft${i === at ? raw(' aria-current="true"') : ""}>${little(q, i)}<span>${i + 1}. ${shortName(q.boss)}<small>${outcome(q)}, ${clock(q.length)}</small></span></a>`)}</div>
 <div class="att"><div class="boss">${raw(bossPanel(a.boss, a.won, a.left))}<div><h3>${a.boss}, attempt ${a.no}</h3><p class="h wx">${remark(r, at)}</p></div></div>
 <div><div class="pl5 hd"><span></span><span></span><span>Damage${hits ? "" : ": not recorded"}</span><span>Healing${heals ? "" : ": not recorded"}</span></div>${shown.map((i) => [r.players[i], i] as const).map(([p, i]) => html`<div class="pl5"><span class="fig">${raw(figure(p, here.some((d) => d.player === i), i))}</span><span><b>${who(i)}</b><small>${p.name ? p.cls : "Name hidden"}${p.guild ? `, ${p.guild}` : ""}</small></span>${hits ? pencilBar(a.damage[i] / Math.max(1, ...a.damage), short(a.damage[i]), i, "", "damage") : html`<span></span>`}${heals ? pencilBar(a.healing[i] / Math.max(1, ...a.healing), short(a.healing[i]), i + 9, "var(--o)", "healing") : html`<span></span>`}</div>`)}${crowd ? html`<p class="note">The eight with the most damage, and four more with the most healing. All ${r.players.length} are in the exact numbers below.</p>` : ""}</div></div>
+${bossLoot(a, who)}
 <details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${a.boss}, attempt ${a.no}, ${clock(a.length)}</h3>
 ${table("", ["Player", "Damage", "per sec.", "Healing", "per sec.", "Taken", "Deaths"], [...r.players.map((_, i) => [who(i), num(hits, a.damage[i]), hits ? whole(a.damage[i] / sec) : "", num(heals, a.healing[i]), heals ? whole(a.healing[i] / sec) : "", num(hits, a.taken[i]), here.filter((d) => d.player === i).length]), ...(solo ? [] : [[r.crowd ? "Everyone" : "Group", num(hits, sum(a.damage)), hits ? whole(sum(a.damage) / sec) : "", num(heals, sum(a.healing)), heals ? whole(sum(a.healing) / sec) : "", num(hits, sum(a.taken)), here.length]])])}
 ${a.detail?.did.length ? html`<h3>What everyone did</h3>${table("left2", ["Player", "Ability", "Total", "Uses", "Critical", "Biggest", "Too much"], a.detail.did.map((u) => [who(u.player), u.ability + (u.heal ? ", healing" : ""), whole(u.total), u.n, `${Math.round((100 * u.crits) / u.n)}%`, whole(u.most), whole(u.over)]))}` : ""}
@@ -135,6 +149,7 @@ ${s.killers.length ? html`<div class="wrap sec">${tape("What gets everyone")}${k
 export const howPage = (v: View, keepDays: number) => page(v, { title: "How it works · FCON", tab: "how", hero: plainHero("How it works", "No game server is sending its runs here yet. This is how it works when one does.") }, html`<div class="wrap sec how">
 ${tape("There's nothing to install")}<p>A WildStar server that works with FCON sends its dungeon and expedition runs here while they're being played. The page of a run fills in as it happens, so others can watch.</p>
 ${tape("Who can see a run")}<p>There are no accounts here. Every run, player, and guild has a page with an address nobody can guess, and whoever has the address can open it. Your server's own site gives you the address of your page.</p><p>The group can pass on its run's address, or make the run public. Then it's on the front page too.</p>
+${tape("Boss loot")}<p>When your server sends loot, each boss attempt lists what dropped and who received it. A roll can finish after the fight. Until the server reports a recipient, the table shows “Unknown.”</p>
 ${tape("Names")}<p>Everyone who can open a run sees the character and guild names in it. They're the names your server sends, and FCON shows them as they come. Choose how you appear on your server’s site before you join a run. Changing your choice affects future runs only. Your character page can still connect runs under different names.</p>
 <p>The front page follows public runs live. Between live runs it plays recent copies with replacement names and IDs supplied by the game server. If none are available, it shows a made-up sample.</p>
 ${tape("What's kept")}<p><b>Sent here:</b> fights, damage, healing, health, deaths, the place, and character and guild names. <b>Never sent:</b> chat, account names, and email addresses.</p><p>We delete the recording behind a run after ${keepDays} days. The results on its page stay.</p>

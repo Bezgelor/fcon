@@ -275,3 +275,24 @@ test("other sites can read, nobody can write, and addresses don't get out", { sk
   for (const p of ["/run/nope", "/run/" + "a".repeat(22), "/player/" + "a".repeat(22), "/guild/x", "/api/v1/runs/" + "a".repeat(22), "/run/" + "a".repeat(22) + "/compare", "/api/v1/runs/" + "a".repeat(22) + "/live", "/mine", "/sign-in", "/server/v1/runs/" + randomUUID()]) assert.equal((await get(p)).status, 404, p);
   assert.equal((await get("/run/%00")).status, 400); assert.equal((await get("/run/%E0%A4%A")).status, 400); assert.match(await text("/protocol/README.md"), /FCON feed/); assert.equal(await text("/healthz"), "ok\n"); assert.match(await text("/how"), /no accounts/);
 });
+
+test("boss loot survives a restart and repeated batches, using this run's anonymous label", { skip }, async () => {
+  const id = randomUUID(), page = `/run/${id}`, api = `/api/v1/runs/${id}`;
+  const lines = events(readFileSync(new URL("../../protocol/example.ndjson", import.meta.url), "utf8")).filter((e) => e.e !== "public");
+  const at = lines.findIndex((e) => e.e === "award");
+  for (const e of lines) {
+    if (e.e === "run") e.started = new Date(Date.now() - 3600000).toISOString();
+    if (e.e === "loot") e.name = "<Boots>";
+  }
+  await batch(id, 0, lines.slice(0, at));
+  assert.match(await text(page), /Boss loot[\s\S]*&#60;Boots&#62;[\s\S]*<td>Unknown<\/td>/);
+  await stop(); await start();
+  for (let i = 0; i < 2; i++) await batch(id, 1, lines.slice(at));
+  const content = await text(page);
+  assert.doesNotMatch(content, /<Boots>/);
+  assert.match(content, /Boss loot[\s\S]*&#60;Boots&#62;[\s\S]*<td>Medic<\/td>/);
+  assert.doesNotMatch(await text(page + "?attempt=1"), /<h3>Boss loot/);
+  const r = await json(api);
+  assert.equal(r.attempts[1].loot.length, 1);
+  assert.deepEqual(r.attempts[1].loot[0].awards, [{ t: 245, player: 1, count: 1 }]);
+});

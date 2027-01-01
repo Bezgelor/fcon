@@ -100,6 +100,7 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
 - [The protocol](../protocol/README.md) is a document of its own, tied to no language. Bezgelor writes its feed in Elixir, and another project may use Rust or C#.
 - It's JSON over HTTPS, with a definition that programs can check against and a full example. JSON is about 40% larger than a
   compact format of our own once zipped (0.64 against 0.46 MB for a made-up half-hour run), and every language already reads it.
+- Boss loot is optional. Show each stack once on its attempt, and fill in recipients as results arrive. Use the same player labels as the rest of that run.
 - A server says what it can record, so a project can start with boss fights and deaths and add detail later.
 
 **What FCON would need**

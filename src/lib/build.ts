@@ -1,4 +1,4 @@
-import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Player, type Role, type Run, type Use } from "./types.ts";
+import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Drop, type Player, type Role, type Run, type Use } from "./types.ts";
 
 /** One line of the stream (protocol/README.md). Its own fields were checked against protocol/schema.json before it gets here. */
 export interface Event { t: number; e: string; [field: string]: any }
@@ -12,7 +12,7 @@ const CAUSE_BEFORE = 10;
 const BRIEF = 3;
 /** A dungeon group is small, but a world boss draws a crowd. */
 export const MOST_PLAYERS = 200;
-const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000 };
+const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000 };
 
 interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow> }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
@@ -29,6 +29,10 @@ export class RunBuilder {
   private units = new Map<string, { name: string; boss: boolean }>();
   private abilities = new Map<number, string>();
   private fights = new Map<number, Fight>();
+  // Rolls can finish after the fight, even during the next pull.
+  private attempts = new Map<number, Attempt>();
+  private drops = new Map<string, { stack: Drop; left: number }>();
+  private awards = 0;
   private last = 0;
   private count = 0;
   private readonly from: { realm: string; project: string };
@@ -79,10 +83,11 @@ export class RunBuilder {
       case "ability": if (this.abilities.size > LIMITS.named) bad("Too many abilities."); this.abilities.set(e.id, e.name); break;
       case "pull": {
         for (const u of e.units) if (!this.units.has(u)) bad(`There's no unit ${u}.`);
-        if (this.fights.has(e.fight)) bad("This fight is already going on.");
-        if (r.attempts.length >= LIMITS.attempts) bad("Too many attempts.");
+        if (this.attempts.has(e.fight)) bad("This fight number is already in use.");
+        if (this.attempts.size >= LIMITS.attempts) bad("Too many attempts.");
         const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
         r.attempts.push(a);
+        this.attempts.set(e.fight, a);
         this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map() });
         break;
       }
@@ -91,7 +96,27 @@ export class RunBuilder {
         this.close(f, t, { won: e.result === "won", left: e.result === "won" ? 0 : Math.ceil(e.left), ...(e.result === "reset" ? { reset: true } : {}) });
         this.fights.delete(e.fight);
         // Somebody pulled by accident and it was over at once. That's no attempt.
-        if (e.result === "reset" && f.a.length < BRIEF) this.drop(f.a);
+        if (e.result === "reset" && f.a.length < BRIEF && !f.a.loot) this.drop(f.a);
+        break;
+      }
+      case "loot": {
+        const a = this.attempts.get(e.fight) ?? bad("Unknown fight for boss loot.");
+        const boss = this.units.get(e.boss) ?? bad("Unknown boss for loot.");
+        if (!boss.boss || !r.attempts.includes(a)) bad("Invalid boss or attempt for loot.");
+        if (this.drops.has(e.drop)) bad("This drop was already recorded.");
+        if (this.drops.size >= LIMITS.drops) bad("Too many drops.");
+        const stack: Drop = { t, boss: boss.name, item: e.item, ...(e.name ? { name: e.name } : {}), count: e.count, awards: [] };
+        if (e.to !== undefined) stack.awards.push({ t, player: player(e.to), count: e.count });
+        (a.loot ??= []).push(stack);
+        this.drops.set(e.drop, { stack, left: e.to === undefined ? e.count : 0 });
+        break;
+      }
+      case "award": {
+        const d = this.drops.get(e.drop) ?? bad("Unknown drop for award.");
+        if (e.count > d.left) bad("Award exceeds the remaining stack.");
+        if (++this.awards > LIMITS.awards) bad("Too many awards.");
+        d.stack.awards.push({ t, player: player(e.to), count: e.count });
+        d.left -= e.count;
         break;
       }
       case "hit": {
@@ -166,7 +191,7 @@ export class RunBuilder {
     const r = this.r, full = (l: number[]) => r.players.map((_, i) => l[i] ?? 0), open = new Map([...this.fights.values()].map((f) => [f.a, f]));
     return { ...r, ...(this.over ? {} : { live: true }), players: r.players.map((p) => ({ ...p })), deaths: [...r.deaths], health: [...r.health], attempts: r.attempts.map((a) => {
       const f = open.get(a);
-      return { ...a, damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, detail: detail(f) } : {}) };
+      return { ...a, ...(a.loot ? { loot: a.loot.map((d) => ({ ...d, awards: [...d.awards] })) } : {}), damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, detail: detail(f) } : {}) };
     }) };
   }
   /** Who's who for the server that sent this. Never part of a page. */

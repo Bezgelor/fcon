@@ -84,14 +84,15 @@ function show(): void {
 }
 function watch(page: DOMStringMap): () => void {
   const feed = new EventSource(page.live!), whole = !!page.page;
-  let shape = "", fetched = Date.now(), busy = false;
+  const shapeOf = (r: Run) => JSON.stringify([r.deaths.length, r.attempts.map((a) => [!!a.going, a.loot?.map((d) => d.awards.length)]), r.players.map((p) => p.name)]);
+  let shape = whole ? shapeOf(runOf("run")) : "", fetched = Date.now(), busy = false;
   const come = async () => {
     show();
     // The tables below the map come from the server: at once when something happened, and every few seconds in a fight.
-    const now = JSON.stringify([current!.deaths.length, current!.attempts.length, current!.attempts.map((a) => !!a.going), current!.players.length]), fighting = current!.attempts.some((a) => a.going);
-    if (!whole || busy || document.hidden || (now === shape && !(fighting && Date.now() - fetched > 5000))) return;
-    const first = !shape; shape = now;
-    if (first) return;
+    if (!whole || busy || document.hidden) return;
+    const now = shapeOf(current!), fighting = current!.attempts.some((a) => a.going);
+    if (now === shape && !(fighting && Date.now() - fetched > 5000)) return;
+    shape = now;
     busy = true; fetched = Date.now();
     try { await visit(location.href, false, true); } finally { busy = false; }
   };

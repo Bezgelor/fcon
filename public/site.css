@@ -65,6 +65,7 @@ summary{cursor:pointer}.exact{margin-top:22px}.exact summary{display:inline-bloc
 /* On the olive paint, the wax is the light kind, by day as well. */
 .moments{--a:#a9d8f7;--foe:#ff9d88;--map:var(--od);display:grid;grid-template-columns:auto auto;gap:18px;align-items:center;max-width:29rem;color:#ffd75a}.moments ul{list-style:none;padding:0;font-size:27px;line-height:1.08}.moments li+li{margin-top:7px}.mast:has(.moments){align-items:center}
 .crew{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 26px}.crew>div{display:grid;grid-template-columns:68px minmax(0,1fr);gap:12px;align-items:center;border-top:1px solid var(--rule);padding:6px 0}.crew small{display:block;color:var(--dim);font-size:15px}
+.loot td{overflow-wrap:anywhere}.loot th:nth-child(2){width:18%}.loot th:last-child{width:36%}
 .nums .left2 th:nth-child(2),.nums .left2 td:nth-child(2){text-align:left}
 
 .op{display:grid;grid-template-columns:minmax(0,17rem) minmax(0,1fr) minmax(0,15rem) 8rem;gap:2px 20px;align-items:center;padding:11px 10px;border-top:1px solid var(--rule);text-decoration:none}.op:hover{background:var(--map)}.op b{font-size:19px;line-height:1.2;display:block}.op small{color:var(--dim);font-size:15px;display:block}.op .r{text-align:right}.op .h{font-size:26px;line-height:1;color:var(--pen)}.op .st{display:flex;flex-wrap:wrap;gap:2px}

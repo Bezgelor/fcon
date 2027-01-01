@@ -1,4 +1,4 @@
-{"t":0,"e":"run","place":{"world":382,"name":"Stormtalon's Lair"},"started":"2026-12-30T20:12:11Z","version":"0.4.1","difficulty":"normal","sends":["hit","heal","miss","interrupt","health","phase"]}
+{"t":0,"e":"run","place":{"world":382,"name":"Stormtalon's Lair"},"started":"2026-12-30T20:12:11Z","version":"0.4.1","difficulty":"normal","sends":["hit","heal","miss","interrupt","health","phase","loot"]}
 {"t":0,"e":"guild","id":"g1","who":"v8Tn40sLwQ2e","name":"Sample Guild"}
 {"t":0,"e":"player","id":"p1","class":"warrior","role":"tank","level":20,"leader":true,"who":"k3Jx92mQp0Za","name":"Sample Tank","guild":"g1"}
 {"t":0,"e":"player","id":"p2","class":"medic","role":"healer","level":20}
@@ -27,6 +27,8 @@
 {"t":190000,"e":"phase","fight":2,"name":"Air"}
 {"t":238000,"e":"hit","from":"p1","to":"u9","ability":101,"n":1330,"over":212,"type":"physical","multi":true}
 {"t":238000,"e":"over","fight":2,"result":"won","left":0}
+{"t":238000,"e":"loot","fight":2,"boss":"u9","drop":"d1","item":12345,"name":"Sample Boots","count":1}
+{"t":245000,"e":"award","drop":"d1","to":"p2","count":1}
 {"t":301000,"e":"hit","to":"p2","n":5200,"fall":true}
 {"t":301000,"e":"death","id":"p2","fall":true}
 {"t":325000,"e":"alive","id":"p2"}

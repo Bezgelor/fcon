@@ -4,7 +4,12 @@ import type { Run } from "./types.ts";
 export function runAt(run: Run, t: number): Run {
   if (t >= run.length) return run;
   return { ...run, length: t, live: true, finished: false,
-    attempts: run.attempts.filter((a) => a.start <= t).map((a) => (a.start + a.length <= t ? a : { ...a, won: false, reset: false, going: true, length: t - a.start, left: a.boss_health.findLast((x) => x.t <= t)?.h ?? null })),
+    attempts: run.attempts.filter((a) => a.start <= t).map((a) => {
+      const { loot, ...base } = a;
+      const seen = loot?.filter((d) => d.t <= t).map((d) => ({ ...d, awards: d.awards.filter((w) => w.t <= t) }));
+      const attempt = seen?.length ? { ...base, loot: seen } : base;
+      return a.start + a.length <= t ? attempt : { ...attempt, won: false, reset: false, going: true, length: t - a.start, left: a.boss_health.findLast((x) => x.t <= t)?.h ?? null };
+    }),
     deaths: run.deaths.filter((d) => d.t <= t), health: run.health.filter((h) => h.t <= t) };
 }
 

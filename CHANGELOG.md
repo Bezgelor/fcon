@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.10.0 (January 1, 2027)
+
+Two side by side
+
+- Any two attempts of a run can stand side by side, and so can any two players: who did how much, with which abilities, and what hit them.
+- Both are drawn over time on one scale, from the pull on, so you can see where one attempt fell behind the other.
+- The link is below each attempt. In the graphs, choose a player's name first, and a link there puts somebody else beside them.
+
 ## 0.9.0 (January 1, 2027)
 
 Take the numbers with you

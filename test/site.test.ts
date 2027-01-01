@@ -397,11 +397,26 @@ test("the version and the release notes", { skip }, async () => {
   for (const p of ["/", "/how", "/rankings", "/run/nope"]) { const t = await (await get(p)).text(); assert.ok(t.includes(`FCON ${version}`), p); assert.match(t, /href="\/release-notes"/); assert.match(t, /href="https:\/\/github\.com\/Bezgelor\/fcon"/); }
 });
 
+test("two players or two attempts stand side by side", { skip }, async () => {
+  const id = await ranked(1, { as: "-beside" }), run = await json(`/api/v1/runs/${id}`), at = (q: string) => json(`/api/v1/runs/${id}/beside?${q}`), of = (x: any, what: string) => x.numbers.find((n: any) => n.what === what);
+  const x = await at("attempt=1&player=1&with_player=3"), rows = run.attempt_players.filter((p: any) => p.attempt === 1); assert.equal(of(x, "Damage").first, rows[0].damage); assert.equal(of(x, "Damage").second, rows[2].damage); assert.equal(of(x, "Damage").better, undefined, "two players don't have the same job");
+  for (const does of ["damage", "healing", "damage_taken"]) for (const [side, n] of [["first", 0], ["second", 2]] as const) assert.equal(x.both_abilities.filter((u: any) => u.does === does).reduce((s: number, u: any) => s + (u[side] ?? 0), 0), rows[n][does], `${does}, ${side}`);
+  // The whole group in two attempts, and one player in two.
+  const boss = run.attempts.at(-1).boss, tries = run.attempts.filter((a: any) => a.boss === boss); assert.ok(tries.length > 1);
+  const g = await at(`attempt=${tries[0].attempt}&with_attempt=${tries[1].attempt}`), all = (n: number) => run.attempt_players.filter((p: any) => p.attempt === n).reduce((s: number, p: any) => s + p.damage, 0); assert.equal(of(g, "Damage").first, all(tries[0].attempt)); assert.equal(of(g, "Damage").second, all(tries[1].attempt)); assert.ok(of(g, "Length"));
+  assert.match((await at(`attempt=${tries[0].attempt}&player=1&with_attempt=${tries[1].attempt}`)).first_side, /^Huck Ironside, attempt/);
+  const page = await text(`/run/${id}/beside?attempt=1&player=1&with_player=3`); assert.match(page, /data-draw="twin"/); assert.match(page, /id="twins"/); assert.match(await text(`/run/${id}?attempt=1`), /\/beside\?attempt=1"/);
+  for (const q of ["attempt=999&player=x", "with_player=2", "attempt=1&with_attempt=1", "player=1&with_player=1"]) assert.equal((await get(`/run/${id}/beside?${q}`)).status, 200, q);
+  assert.equal((await get(`/run/${randomUUID()}/beside`)).status, 404);
+  // Alone, and with a different boss each time.
+  for (const r of new Map((await json("/api/v1/runs")).runs.filter((r: any) => !r.live && r.attempts).map((r: any) => [`${r.players > 1} ${Math.min(2, r.attempts)}`, r])).values() as Iterable<any>) { const linked = (await text(new URL(r.page).pathname)).includes("/beside?"); assert.equal(linked, r.players > 1 || r.attempts > 1); assert.equal((await get(new URL(r.page).pathname + "/beside")).status, linked ? 200 : 404, r.page); }
+});
+
 test("every page's numbers can be taken along, and every field is explained", { skip }, async () => {
   const id = await ranked(1, { as: "-take" }), two = await ranked(0, { as: "-take" }), [person, guild] = [(await db.person((await source(beta)).id, "sample-dex-calloway-take")).address, "sample-paper-tigers"], b = board().replace("/api/v1", "");
   // No page with numbers is forgotten: each has its data, all of its tables, and a text to copy.
   const where = new Set<string>();
-  for (const p of ["/", `/run/${id}`, `/run/${id}?attempt=1`, `/run/${id}?sum=won&boss=1`, `/run/${id}/events`, `/run/${id}/events?attempt=1&from=1&to=9`, `/run/${id}/compare?with=${two}`, `/player/${person}`, `/guild/${guild}`, "/rankings", b, "/release-notes"]) {
+  for (const p of ["/", `/run/${id}`, `/run/${id}?attempt=1`, `/run/${id}?sum=won&boss=1`, `/run/${id}/events`, `/run/${id}/events?attempt=1&from=1&to=9`, `/run/${id}/beside`, `/run/${id}/beside?attempt=1&player=1`, `/run/${id}/compare?with=${two}`, `/player/${person}`, `/guild/${guild}`, "/rankings", b, "/release-notes"]) {
     const page = await text(p), main = page.slice(page.indexOf("<main"), page.indexOf("</main>")), un = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)), json1 = un(/href="([^"]+)" download="fcon-[a-z0-9-]+\.json"/.exec(main)?.[1] ?? ""), a = guideFor(json1); assert.ok(a, `${p} has no data`); where.add(a.path);
     const x = await json(json1); assert.equal(x.guide, `${base}/api/v1`); assert.ok(x.summary.length > 10, p); assert.doesNotMatch(JSON.stringify(x), /undefined|NaN|\[object/);
     for (const [k, v] of Object.entries(x)) if (!Array.isArray(v)) assert.ok(k === "guide" || k === "summary" || k in FIELDS, `${p}: ${k} isn't explained`);

@@ -74,6 +74,24 @@ export function lane(points: [number, number][], w: number, h: number, o: LaneOp
   for (const [i, t] of (o.deaths ?? []).entries()) out.push(cross(Math.max(6, Math.min(w - 6, x(t))), y0 - 7, 4.6, o.seed + i, "var(--foe)", 3));
   return `<svg class="wx" width="${w}" height="${h}" aria-hidden="true">${out.join("")}</svg>`;
 }
+/** Two fights, or two players, on one scale. Each line ends where its fight did. */
+export function twin(lines: [number, number][][], ends: number[], w: number, h: number, o: { length: number; top: number; colors: string[]; seed: number; deaths: number[][] }): string {
+  const x = (t: number) => 1 + (Math.min(t, o.length) / Math.max(1, o.length)) * (w - 2), y0 = h - 5, y = (v: number) => y0 - (Math.min(v, o.top) / Math.max(1e-9, o.top)) * (y0 - 5);
+  const out = [stroke(shaky([[1, y0], [w / 3, y0 + 0.6], [(w * 2) / 3, y0 - 0.6], [w - 1, y0]], o.seed, 1), INK, 1.3, 'opacity="0.55"')];
+  lines.forEach((points, k) => {
+    const end = x(ends[k]);
+    if (points.some((p) => p[1] > 0)) {
+      const pts = points.map(([t, v]): Point => [x(Math.min(t, ends[k])), y(v)]);
+      pts.unshift([1, pts[0][1]]); pts.push([end, pts.at(-1)![1]]);
+      const line = shaky(pts, o.seed + 1 + k, 0.8);
+      if (!k) out.push(hatch(`${line}L${f1(end)} ${f1(y0)}L1 ${f1(y0)}Z`, [1, 4, w - 1, y0], o.colors[k], 7, o.seed + 2, 1.4, 0.35));
+      out.push(stroke(line, o.colors[k], 2.4));
+    }
+    if (end < w - 3) out.push(stroke(`M${f1(end)} 6L${f1(end)} ${f1(y0)}`, o.colors[k], 1.8, 'stroke-dasharray="1 5"'));
+    for (const [i, t] of o.deaths[k].entries()) out.push(cross(Math.max(6, Math.min(w - 6, x(t))), y0 - 7 - k * 11, 4.6, o.seed + i + k * 31, o.colors[k], 3));
+  });
+  return `<svg class="wx" width="${w}" height="${h}" aria-hidden="true">${out.join("")}</svg>`;
+}
 /** The minutes and seconds under the lanes. */
 export function ruler(w: number, length: number): string {
   const step = [5, 10, 15, 30, 60, 120, 300, 600].find((s) => (s / length) * w > 62) ?? 1200;

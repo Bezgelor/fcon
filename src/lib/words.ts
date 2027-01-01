@@ -96,22 +96,23 @@ export function compareLine(a: Run, b: Run, bDate: string): string {
   return `${time} ${dd === 0 ? "The same number of deaths." : `${cap(Math.abs(dd))} ${dd > 0 ? "fewer" : "more"} ${plural(Math.abs(dd), "death")}.`}`;
 }
 
-export interface Row { label: string; a: string; b: string; diff: string; better: -1 | 0 | 1; unit: "seconds" | "count" | "per second"; raw: [number, number] }
+export interface Row { label: string; a: string; b: string; diff: string; better: -1 | 0 | 1; unit: "seconds" | "count" | "per second" | "percent"; raw: [number, number] }
+/** Two numbers and how far apart they are. `more`: whether more is better (1) or worse (-1), or neither. */
+export function row(label: string, x: number, y: number, unit: Row["unit"], more: Row["better"]): Row {
+  const raw: Row["raw"] = [Math.round(x * 100) / 100, Math.round(y * 100) / 100], f = unit === "seconds" ? clock : unit === "percent" ? (n: number) => `${whole(n)}%` : whole;
+  x = Math.round(x); y = Math.round(y);
+  return { label, unit, raw, a: f(x), b: f(y), diff: x === y ? "Same" : (x > y ? "+" : "−") + f(Math.abs(x - y)), better: x === y || !more ? 0 : ((Math.sign(x - y) * more) as 1 | -1) };
+}
 /** The exact numbers for two runs. Bosses only one group defeated are left out of the winning attempts. */
 export function compareTables(a: Run, b: Run): { title: string; rows: Row[] }[] {
-  const row = (label: string, x: number, y: number, f: (n: number) => string, more: 1 | -1): Row => {
-    const raw: Row["raw"] = [Math.round(x * 100) / 100, Math.round(y * 100) / 100], unit = f === clock ? "seconds" : label === "Damage per second" ? "per second" : "count";
-    x = Math.round(x); y = Math.round(y);
-    return { label, unit, raw, a: f(x), b: f(y), diff: x === y ? "Same" : (x > y ? "+" : "−") + f(Math.abs(x - y)), better: x === y ? 0 : ((Math.sign(x - y) * more) as 1 | -1) };
-  };
   const sum = (l: number[]) => l.reduce((p, q) => p + q, 0);
   const rate = (r: Run) => sum(r.attempts.map((t) => sum(t.damage))) / Math.max(1, sum(r.attempts.map((t) => t.length)));
-  const out = [{ title: "Whole run", rows: [row("Length", a.length, b.length, clock, -1), row("Deaths", a.deaths.length, b.deaths.length, whole, -1), row("Failed attempts", wipes(a), wipes(b), whole, -1), row("Damage per second", rate(a), rate(b), whole, 1)] }];
+  const out = [{ title: "Whole run", rows: [row("Length", a.length, b.length, "seconds", -1), row("Deaths", a.deaths.length, b.deaths.length, "count", -1), row("Failed attempts", wipes(a), wipes(b), "count", -1), row("Damage per second", rate(a), rate(b), "per second", 1)] }];
   for (const boss of bossesOf(a)) {
     const w = (r: Run) => r.attempts.find((t) => t.boss === boss && t.won), x = w(a), y = w(b);
     if (!x || !y) continue;
     const dead = (r: Run) => r.deaths.filter((d) => d.attempt >= 0 && r.attempts[d.attempt].boss === boss).length;
-    out.push({ title: boss, rows: [row("Winning attempt", x.length, y.length, clock, -1), row("Deaths", dead(a), dead(b), whole, -1), row("Damage per second", sum(x.damage) / x.length, sum(y.damage) / y.length, whole, 1)] });
+    out.push({ title: boss, rows: [row("Winning attempt", x.length, y.length, "seconds", -1), row("Deaths", dead(a), dead(b), "count", -1), row("Damage per second", sum(x.damage) / x.length, sum(y.damage) / y.length, "per second", 1)] });
   }
   return out;
 }

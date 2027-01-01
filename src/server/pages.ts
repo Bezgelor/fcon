@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { bossPanel, bossSmall, figure, sign, star } from "../lib/doodles.ts";
+import { besideAbilities, besideRows, called, type Both, type Side } from "../lib/beside.ts";
+import { OVER, rates, type Curves, type Over } from "../lib/curves.ts";
 import { cast, parts, SHOWN } from "../lib/fight.ts";
 import { hasGraph } from "../lib/graph.ts";
 import { hasMap } from "../lib/map.ts";
@@ -136,12 +138,12 @@ export function runPage(v: View, s: Full, asked: number | undefined, of?: Of): s
   const one = a && html`${r.live || a.going ? "" : html`<div class="fv sheet own" data-fight hidden></div><p><button type="button" class="act ln" data-watch="/page/runs/${s.address}/fights/${at + 1}" data-attempt="${at}">Watch this fight</button></p>`}
 <div class="att"><div class="boss">${raw(bossPanel(a.boss, a.won, a.left))}<div><h3>${a.boss}, attempt ${a.no}</h3><p class="h wx">${remark(r, at)}</p></div></div>
 <div>${bars(a, (i) => here.some((d) => d.player === i))}</div></div>
-${hits || heals ? html`${tape("Over time")}<div class="ov" data-over="/page/runs/${s.address}/graphs/${at + 1}" data-attempt="${at + 1}" data-going="${a.going ? 1 : ""}" data-events="/run/${s.address}/events?attempt=${at + 1}"></div>` : ""}
+${hits || heals ? html`${tape("Over time")}<div class="ov" data-over="/page/runs/${s.address}/graphs/${at + 1}" data-attempt="${at + 1}" data-going="${a.going ? 1 : ""}" data-events="/run/${s.address}/events?attempt=${at + 1}" data-beside="${solo ? "" : `/run/${s.address}/beside?attempt=${at + 1}`}"></div>` : ""}
 ${bossLoot(a, who)}
 <details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${a.boss}, attempt ${a.no}, ${clock(a.length)}</h3>
 ${exact(r, single(r, at), who)}
 ${every}</div></details>
-<p class="gap"><a class="act ln" href="/run/${s.address}/events?attempt=${at + 1}">Everything that happened in this attempt</a></p>`;
+<p class="gap row"><a class="act ln" href="/run/${s.address}/events?attempt=${at + 1}">Everything that happened in this attempt</a>${r.attempts.length > 1 || !solo ? html`<a class="act ln" href="/run/${s.address}/beside?attempt=${at + 1}">${solo ? "Two attempts side by side" : "Two attempts or players side by side"}</a>` : ""}</p>`;
   const summed = (x: Sum) => html`${bosses.length > 1 ? html`<div class="tabs one sums"><a href="${link(of!.which)}" data-soft${of!.boss === undefined ? raw(' aria-current="true"') : ""}>Every boss</a>${bosses.filter((b) => count(r, of!.which, b)).map((b) => html`<a href="${link(of!.which, b)}" data-soft${b === of!.boss ? raw(' aria-current="true"') : ""}>${shortName(b)}</a>`)}</div>` : ""}
 <p class="h wx added">${x.attempts} ${of!.which === "all" ? "" : `${WHICH[of!.which].toLowerCase()} `}${plural(x.attempts, "attempt")}${of!.boss === undefined ? "" : ` at ${shortName(of!.boss)}`}, ${clock(x.length)} of fighting.</p>${bars(x, () => false)}
 <details class="exact"><summary>Show the exact numbers</summary><div class="nums"><h3>${WHICH[of!.which]} attempts${of!.boss === undefined ? "" : `, ${of!.boss}`}, ${clock(x.length)}</h3>
@@ -204,6 +206,35 @@ export function guildPage(v: View, g: Guild): string {
   return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}${ownBests(g.runs.map((r) => ({ run: r.run, me: -1 })))}
 ${s.killers.length ? html`<div class="wrap sec">${tape("What gets everyone")}${killed(s.killers)}</div>` : ""}
 <div class="wrap sec">${tape("Who was there")}<div class="crew">${members.map((m, i) => html`<div>${raw(figure({ cls: m.cls, name: m.name }, false, i, 64))}<span><b>${m.name}</b><small>${m.cls}, ${m.runs} ${plural(m.runs, "run")}</small></span></div>`)}</div></div>${runList(g.runs, v, "Runs with more than half the group from here")}${secret("its")}`);
+}
+
+/* ---------- two players or two attempts side by side ---------- */
+export interface Beside { run: Full; pair: [Side, Side]; curves: [Curves | undefined, Curves | undefined]; query: string }
+/** One side over time, for each second. Undefined when there's no line for this player. */
+const lineOf = (c: Curves | undefined, s: Side, kind: Over): [number, number][] | undefined => {
+  const n = s.player === undefined ? c?.everyone[kind] : c?.players.find((p) => p.player === s.player)?.[kind];
+  return n && rates(n, c!.step, c!.length).map((v, i) => [Math.round(Math.min(c!.length, (i + 0.5) * c!.step) * 10) / 10, Math.round(v)]);
+};
+export function besidePage(v: View, x: Beside): string {
+  const { run: s, pair, curves } = x, r = s.run, names = labels(r), [a, b] = pair, [nameA, nameB] = called(r, pair), A = r.attempts[a.attempt], B = r.attempts[b.attempt], apart = a.attempt !== b.attempt, COLORS = ["var(--a)", "var(--o)"];
+  const hero = plainHero("Side by side", `${r.place}. ${apart ? `${nameA} and ${nameB.replace(/^A(?=ttempt)/, "a")}${A.boss === B.boss ? `, ${A.boss}` : ""}` : `${nameA} and ${nameB}: ${A.boss}, attempt ${A.no}`}.`);
+  const pick = (title: string, k: string, side: Side, n: number) => html`<fieldset><legend>${raw(`<svg width="26" height="10" aria-hidden="true"><path d="M2 6Q9 3 13 5T24 4" fill="none" stroke="${COLORS[n]}" stroke-width="5" stroke-linecap="round"/></svg>`)} ${title}</legend>${field(`${k}attempt`, "Attempt", r.attempts.map((q, i) => option(i + 1, `${i + 1}. ${shortName(q.boss)}, ${outcome(q)}`, i === side.attempt)))}${r.players.length > 1 ? field(`${k}player`, "Player", [option("", r.crowd ? "Everyone" : "The whole group", side.player === undefined), ...names.map((p, i) => option(i + 1, p, i === side.player))]) : ""}</fieldset>`;
+  const rows = besideRows(r, pair), abilities = besideAbilities(r, pair), same = a.player === b.player;
+  // Only what's there for both can be drawn.
+  const kinds = (Object.keys(OVER) as Over[]).filter((k) => r.sends.includes(k === "healing" ? "heal" : "hit")).flatMap((k) => { const l = pair.map((q, i) => lineOf(curves[i], q, k)); return l[0] && l[1] && l.some((q) => q!.some((p) => p[1] > 0)) ? [{ name: OVER[k], lines: l }] : []; });
+  const boss = (q: Attempt) => q.boss_health.map((h) => [Math.max(0, h.t - q.start), h.h]), died = pair.map((q) => r.deaths.filter((d) => d.attempt === q.attempt && (q.player === undefined || d.player === q.player)).map((d) => d.t - r.attempts[q.attempt].start));
+  const lanes = [...(apart && A.boss_health.length > 1 && B.boss_health.length > 1 ? [{ name: "Boss health", about: "percent", lines: [boss(A), boss(B)], top: 100, deaths: [[], []] }] : []), ...kinds.map((k) => ({ ...k, about: "per second", top: Math.max(1, ...k.lines.flatMap((l) => l!.map((p) => p[1]))), deaths: died }))];
+  const num = (n?: number) => (n === undefined ? "" : whole(n)), diff = (p: number, q: number) => (Math.round(p) === Math.round(q) ? "Same" : (p > q ? "+" : "−") + whole(Math.abs(p - q)));
+  const list = (title: string, l: Both[], times: string) => (l.length ? html`<h3>${title}</h3>${table("", ["Ability", nameA, times, nameB, times, "Difference"], l.slice(0, 40).map((q) => [q.ability + (q.by === undefined ? "" : `, ${q.by}`), num(q.a?.total), num(q.a?.n), num(q.b?.total), num(q.b?.n), diff(q.a?.total ?? 0, q.b?.total ?? 0)]))}` : "");
+  const each = a.player === undefined && apart && r.players.length > 1 && !r.crowd, rate = (q: Attempt, l: number[], i: number) => (l[i] ?? 0) / Math.max(1, q.length), dead = (at: number, i: number) => r.deaths.filter((d) => d.attempt === at && d.player === i).length;
+  const perPlayer = (title: string, f: (q: Attempt) => number[]) => html`<h3>${title}</h3>${table("", ["Player", nameA, nameB, "Difference"], names.map((n, i) => [n, whole(rate(A, f(A), i)), whole(rate(B, f(B), i)), diff(rate(A, f(A), i), rate(B, f(B), i))]))}`;
+  return page(v, { title: `${nameA} and ${nameB} · FCON`, tab: "runs", sample: s.sample, api: `/api/v1/runs/${s.address}/beside?${x.query}`, hero }, html`<div class="wrap sec">
+<form class="ask two" method="get" action="/run/${s.address}/beside">${pick("This", "", a, 0)}${pick("Beside this", "with_", b, 1)}<button class="act ln">Show</button></form></div>
+${lanes.length ? html`<div class="wrap sec">${tape("Over time")}<div class="ov twins">${lanes.map((l, i) => html`<div class="ov-row"><span class="ov-name"><b>${l.name}</b><small>${l.about}</small></span><div class="ov-plot" data-draw="twin" data-lane="${i}"></div></div>`)}<div class="ov-row ov-axis"><span class="ov-name"></span><div class="ov-plot" data-draw="ruler"></div></div></div>${data("twins", { length: Math.max(A.length, B.length), ends: [A.length, B.length], lanes })}<p class="note tight"><b class="ka">${nameA}</b> is the shaded line, and <b class="ko">${nameB}</b> the other one. Both start with the pull and share one scale. A cross is a death.</p></div>` : curves[0] && curves[1] && r.players.length > SHOWN ? html`<div class="wrap"><p class="note">There are no lines for these two: in a crowd, only the eight with the most damage and four more with the most healing have them.</p></div>` : ""}
+<div class="wrap sec">${tape("The numbers")}<div class="nums">${table("", ["", nameA, nameB, "Difference"], rows.map((q) => [q.label, q.a, q.b, html`<span class="${q.better > 0 ? "up2" : q.better < 0 ? "dn2" : ""}">${q.diff}${q.better ? (q.better > 0 ? " better" : " worse") : ""}</span>`]))}</div>
+<div class="nums">${list("Damage", abilities.filter((q) => q.does === "damage"), "Uses")}${list("Healing", abilities.filter((q) => q.does === "healing"), "Uses")}${list(same && a.player === undefined ? "What hit everyone" : "What hit them", abilities.filter((q) => q.does === "damage_taken"), "Hits")}${abilities.length ? "" : html`<p>Single abilities aren't kept for this run.</p>`}
+${each ? html`${r.sends.includes("hit") ? perPlayer("Damage per second, each player", (q) => q.damage) : ""}${r.sends.includes("heal") ? perPlayer("Healing per second, each player", (q) => q.healing) : ""}<h3>Deaths, each player</h3>${table("", ["Player", nameA, nameB], names.map((n, i) => [n, dead(a.attempt, i), dead(b.attempt, i)]))}` : ""}</div>
+<p class="gap note"><a href="/run/${s.address}?attempt=${a.attempt + 1}#attempts">Back to the run</a></p></div>`);
 }
 
 /* ---------- everything that happened ---------- */

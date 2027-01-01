@@ -3,6 +3,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import express, { type NextFunction, type RequestHandler, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
+import { sides } from "../lib/beside.ts";
 import { WHICH, type Which } from "../lib/sums.ts";
 import type { Run } from "../lib/types.ts";
 import { bossesOf } from "../lib/words.ts";
@@ -99,6 +100,15 @@ export function makeApp(c: Config, db: Store, live: Live) {
     if (asked && !b && ADDRESS.test(asked)) { const o = await run(asked), same = (x: pages.Full) => [x.server_id, x.run.place, x.run.players.length, x.run.version, x.run.difficulty].join("|"); if (o && o.id !== a.id && !o.run.live && same(o) === same(a)) others.unshift((b = o)); }
     return { a, others, b };
   }, (res, x) => pages.comparePage(view(res), x.a, x.others, x.b), (x) => api.compare(x.a, x.b));
+  both("/run/:a/beside", "runs/:a/beside", async (req): Promise<pages.Beside | undefined> => {
+    const s = await run(String(req.params.a));
+    if (!s) return undefined;
+    const r = s.run, q = req.query, among = (x: unknown, n: number) => (typeof x === "string" && /^\d{1,4}$/.test(x) && Number(x) >= 1 && Number(x) <= n ? Number(x) - 1 : undefined);
+    const pair = sides(r, { attempt: among(q.attempt, r.attempts.length), player: among(q.player, r.players.length), withAttempt: among(q.with_attempt, r.attempts.length), withPlayer: among(q.with_player, r.players.length) });
+    if (!pair) return undefined;
+    const [a, b] = pair, one = await live.graph(s, a.attempt), query = new URLSearchParams([["attempt", a.attempt], ["player", a.player], ["with_attempt", b.attempt], ["with_player", b.player]].flatMap(([k, x]) => (x === undefined ? [] : [[String(k), String(Number(x) + 1)]]))).toString();
+    return { run: s, pair, query, curves: [one, a.attempt === b.attempt ? one : await live.graph(s, b.attempt)] };
+  }, (res, x) => pages.besidePage(view(res), x), (x) => api.beside(x));
   // Reading a recording is the most work a page can ask for.
   app.use(["/run/:a/events", "/api/v1/runs/:a/events"], limit(60));
   both("/run/:a/events", "runs/:a/events", async (req): Promise<pages.Events | undefined> => {

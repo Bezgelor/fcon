@@ -1,22 +1,25 @@
+import { besideAbilities, besideRows, called } from "../lib/beside.ts";
 import { sum, type Curves, type Over } from "../lib/curves.ts";
 import { parts } from "../lib/fight.ts";
 import { ahead } from "../lib/marks.ts";
 import { bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
 import { single, together, WHICH, type Sum } from "../lib/sums.ts";
 import { GROUND, UNKNOWN, type Player, type Run } from "../lib/types.ts";
-import { clock, compareTables, groupSize, labels, outcome, plural, verdict, whole } from "../lib/words.ts";
+import { clock, compareTables, groupSize, labels, outcome, plural, verdict, whole, type Row as Numbers } from "../lib/words.ts";
 import type { Listed, Placed } from "./db.ts";
 import type { Line } from "./events.ts";
 import type { List } from "./guide.ts";
 import type { Now } from "./live.ts";
 import type { Note } from "./notes.ts";
-import { rankingAt, type Board, type Events, type Full, type Guild, type Of, type Person } from "./pages.ts";
+import { rankingAt, type Beside, type Board, type Events, type Full, type Guild, type Of, type Person } from "./pages.ts";
 
 type Value = string | number | boolean | null | undefined;
 export type Row = Record<string, Value>;
 /** What every address answers with: a few words, a few facts, and lists that are tables (src/server/guide.ts says what's in them). */
 export interface Answer { summary: string; facts: Record<string, Value>; lists: Partial<Record<List, Row[]>> }
 const yes = (x: unknown) => (x ? true : undefined), round = (n: number, by = 100) => Math.round(n * by) / by, per = (n: number, seconds: number) => round(n / Math.max(1, seconds));
+/** Two values of the same thing. */
+const two = (x: Numbers): Row => ({ what: x.label, unit: x.unit, first: x.raw[0], second: x.raw[1], difference: round(x.raw[0] - x.raw[1]), better: x.better ? (x.better > 0 ? "first" : "second") : x.a === x.b ? "same" : undefined });
 const DOES: Record<Over, string> = { damage: "damage", healing: "healing", taken: "damage_taken" };
 
 /** The same as the pages, as data. Addresses are full ones, so they can be followed from anywhere. */
@@ -93,8 +96,16 @@ export class Api {
     return { summary: x.found ? `${l.length} ${plural(l.length, "event")}${d ? ` in the ten seconds before a death at ${clock(d.t)}` : a ? ` in attempt ${x.attempt! + 1}, ${a.boss}` : ""}${x.found.next ? ", and there are more: follow `next`" : ""}.` : "The recording of this run is gone. Its results are still there.", facts: { ...this.facts(x.run), recording_kept: !!x.found, next: x.found?.next && this.at(`/api/v1/runs/${x.run.address}/events?${x.query}${x.query ? "&" : ""}at=${x.found.next}`) }, lists: { events: l.map(this.event) } };
   }
   compare(a: Full, b?: Full): Answer {
-    const numbers = b ? compareTables(a.run, b.run).flatMap((t, i) => t.rows.map((x): Row => ({ boss: i ? t.title : undefined, what: x.label, unit: x.unit, first: x.raw[0], second: x.raw[1], difference: round(x.raw[0] - x.raw[1]), better: x.better ? (x.better > 0 ? "first" : "second") : "same" }))) : [];
+    const numbers = b ? compareTables(a.run, b.run).flatMap((t, i) => t.rows.map((x): Row => ({ boss: i ? t.title : undefined, ...two(x) }))) : [];
     return { summary: b ? `Two runs of ${a.run.place}: ${clock(a.run.length)} and ${clock(b.run.length)}.` : "There's no other public run to set beside this one yet.", facts: {}, lists: { runs: [a, ...(b ? [b] : [])].map(this.brief), numbers } };
+  }
+
+  beside({ run: s, pair }: Beside): Answer {
+    const r = s.run, [first_side, second_side] = called(r, pair), side = pair.map((p) => `${r.attempts[p.attempt].boss}, attempt ${p.attempt + 1}`);
+    return { summary: `${first_side} (${side[0]}) beside ${second_side} (${side[1]}).`, facts: { ...this.facts(s), first_side, second_side }, lists: {
+      numbers: besideRows(r, pair).map(two),
+      both_abilities: besideAbilities(r, pair).map((x) => ({ ability: x.ability, does: x.does, from: x.by, first: x.a?.total, first_uses: x.a?.n, second: x.b?.total, second_uses: x.b?.n, difference: (x.a?.total ?? 0) - (x.b?.total ?? 0) })),
+    } };
   }
 
   /* ---------- players, guilds, and rankings ---------- */

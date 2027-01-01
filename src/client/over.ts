@@ -89,6 +89,7 @@ class View {
     });
     this.more = el("a"); const hint = el("p", "note tight"), all = d.players.length > d.lines.length ? " Only the eight with the most damage and four more with the most healing have a line." : "";
     hint.append(who === undefined ? `Drag across the lines to look at one part of the fight, and choose a name for the abilities. All players share one scale, and ${run.crowd ? "everyone together has" : "the group has"} its own.${all} ` : `Drag across the lines to look at one part of the fight. The abilities share one scale, and the line above them has its own. `, this.more);
+    if (who !== undefined && this.host.dataset.beside) { const beside = el("a", "", `Put ${names[who]} beside another player`); beside.href = `${this.host.dataset.beside}&player=${who + 1}`; hint.append(" ", beside); }
     this.host.replaceChildren(top, this.says, box, hint);
     this.box = box; this.width = this.host.clientWidth;
     const w = ground.clientWidth;

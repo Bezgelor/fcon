@@ -117,8 +117,9 @@ Bezgelor offers one feed and sends nothing by itself. FCON is one client among s
 - **A run is private:** the group sees it, and anyone they give the link to. It can be made public.
 - **Names:** everyone who can open a run sees the character and guild names in it, also when it's public. Jason: "we'll adjust
   as we need to." The names are the ones the server sends.
-- **Live public runs come first.** Prefer an active boss fight. Keep the same fight through the outcome unless the group takes down the listing.
-- **If no public run is live,** play a public copy marked `replay: true` by its server. Pick from the past 14 days, at least a day old.
+- **A live boss fight in a public run comes first.** Keep the same fight through the outcome unless the group takes down the listing. A group that's only
+  walking is in the list below, with its link.
+- **If no public fight is going on,** play a public copy marked `replay: true` by its server. Pick from the past 14 days, at least a day old.
   Start at the first pull and label the replay with its relative age. Avoid repeating a copy when another is available.
   Switch to live at the end of the current attempt. Everyone follows the same selection. With no eligible copy, show a labeled sample.
 - The group's leader makes a run public in the portal. Anyone in the group can turn that off again.

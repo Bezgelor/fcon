@@ -269,10 +269,13 @@ test("the front page keeps a fight to its outcome and drops an unlisted run", { 
   await batch(next, 1, events.slice(pull, pull + 1));
   assert.equal((await live.now()).address, first);
   await batch(first, 1, events.slice(pull + 1, over + 1));
+  // The outcome stays for a moment, then it's the other fight's turn.
+  assert.equal((await live.now()).address, first); elapsed += AFTER * 1000;
   assert.deepEqual(await json("/api/v1/now/selection"), { kind: "live", address: next, playing: "" });
   assert.match(await text("/"), /data-live/);
   alpha.feed.add({ run: next, public: false }); await read();
-  assert.equal((await live.now()).address, first);
+  // The first group walks on. That's nothing to watch, so a copy plays until the next fight.
+  const between = await live.now(); assert.equal(between.kind, "replay"); assert.equal(between.address, copy);
   for (const run of [first, copy]) alpha.feed.add({ run, public: false });
   await read(); assert.equal((await live.now()).kind, "sample");
 });

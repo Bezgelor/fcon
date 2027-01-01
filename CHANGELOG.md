@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.3 (January 1, 2027)
+
+There's always a fight on the front page
+
+- While a live group walks to its next boss, the front page plays an earlier fight and comes back for the next live one. It used to show an empty map for minutes. The live run is still in the list below.
+
 ## 0.6.2 (January 1, 2027)
 
 More fits on your screen

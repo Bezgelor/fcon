@@ -143,6 +143,7 @@ function watch(page: DOMStringMap): () => void {
     busy = true; fetched = Date.now();
     try { await visit(location.href, false, true); } finally { busy = false; }
   };
+  if (current) { hear(); show(stage); }
   feed.addEventListener("run", (e) => { current = JSON.parse(e.data); hear(); void come(); });
   feed.addEventListener("beats", (e) => stage.add(JSON.parse(e.data)));
   feed.addEventListener("more", (e) => { if (current) { current = grow(current, JSON.parse(e.data) as More); hear(); void come(); } });
@@ -159,7 +160,7 @@ function home(): void {
     const page = main.dataset, film = runOf("run");
     last = ""; paper = undefined;
     if (page.live) {
-      current = film; show();
+      current = film;
       stop = watch(page);
       return;
     }

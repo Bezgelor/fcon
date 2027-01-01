@@ -263,12 +263,14 @@ test("the front page keeps a fight to its outcome and drops an unlisted run", { 
   await batch(first, 0, events.slice(0, pull + 1)); alpha.feed.add({ run: first, public: true }); await read();
   assert.equal((await live.now()).kind, "replay");
   const tape = reel(now.run); elapsed = (tape.wall(fight.start + fight.length + AFTER) - tape.wall(fight.start) + 1) * 1000;
-  assert.equal((await live.now()).address, first);
+  assert.equal((await live.now()).kind, "replay");
+  // Its server went quiet for a while, so the fight isn't shown until it's back.
+  await batch(first, 1, [{ t: events[pull].t, e: "beat" }]);
   await batch(next, 0, events.slice(0, pull)); alpha.feed.add({ run: next, public: true }); await read();
   assert.equal((await live.now()).address, first);
   await batch(next, 1, events.slice(pull, pull + 1));
   assert.equal((await live.now()).address, first);
-  await batch(first, 1, events.slice(pull + 1, over + 1));
+  await batch(first, 2, events.slice(pull + 1, over + 1));
   // The outcome stays for a moment, then it's the other fight's turn.
   assert.equal((await live.now()).address, first); elapsed += AFTER * 1000;
   assert.deepEqual(await json("/api/v1/now/selection"), { kind: "live", address: next, playing: "" });

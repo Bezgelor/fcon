@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.4 (January 1, 2027)
+
+No more frozen fights
+
+- If a game server stops sending in the middle of a fight, the front page moves on to another fight after 30 seconds. It used to stand still for up to five minutes.
+
 ## 0.6.3 (January 1, 2027)
 
 There's always a fight on the front page

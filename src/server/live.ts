@@ -8,7 +8,7 @@ import { MADE, stream } from "./sample.ts";
 
 /** What a page gets while it's open: the whole run once, then only what's new. */
 export type Tell = (event: "run" | "more" | "beats" | "over", data: unknown) => void;
-interface Open { id: string; address: string; b: RunBuilder; film: Film; cast: number[]; castAt: number; /** When its last fight ended, by our clock. */ fought: number; next: number; watchers: Map<Tell, { health: number }> }
+interface Open { id: string; address: string; b: RunBuilder; film: Film; cast: number[]; castAt: number; /** When its last fight ended, by our clock. */ fought: number; /** When its server last sent something. */ heard: number; next: number; watchers: Map<Tell, { health: number }> }
 export interface Now { playing?: string; kind: "live" | "replay" | "sample"; address?: string; run: Run; at: number; speed: number; when: string }
 
 export const QUIET_MINUTES = 5, MOST_BATCH = 1024 * 1024;
@@ -18,6 +18,8 @@ const REST = 15;
 const RECAST = 15;
 /** How long the front page stays with a fight that ended. A page looks for something new every 4 seconds, so the map never comes up in between. */
 const OUTCOME = (AFTER - 3) * 1000;
+/** A fight sends something every second. A quiet server still says so every 15 seconds. After this much silence it is gone, and nobody wants to watch a picture that stands still. */
+const SILENT = 30_000;
 
 /** The runs that are going on, kept in memory. If FCON restarts, they're put together again from their batches. One FCON at a time. */
 export class Live {
@@ -45,7 +47,7 @@ export class Live {
     film.news(); b.isPublic = undefined;
     const again = this.open.get(k);
     if (again) return again;
-    const o: Open = { id: row.id, address: row.address, b, film, cast: [], castAt: -RECAST, fought: 0, next: row.next, watchers: new Map() };
+    const o: Open = { id: row.id, address: row.address, b, film, cast: [], castAt: -RECAST, fought: 0, heard: 0, next: row.next, watchers: new Map() };
     this.open.set(k, o);
     return o;
   }
@@ -84,8 +86,8 @@ export class Live {
       }
       let kept: { id: string; address: string };
       try { kept = await this.db.keep(server.id, key, n, text, b, who); } catch (x) { this.open.delete(k); if (o) for (const tell of o.watchers.keys()) tell("over", {}); throw x; }
-      if (!o) this.open.set(k, (o = { ...kept, b, film, cast: [], castAt: -RECAST, fought: 0, next: 0, watchers: new Map() }));
-      o.next = n + 1;
+      if (!o) this.open.set(k, (o = { ...kept, b, film, cast: [], castAt: -RECAST, fought: 0, heard: 0, next: 0, watchers: new Map() }));
+      o.next = n + 1; o.heard = Date.now();
       if (fought && !b.fighting) o.fought = Date.now();
       this.tellAll(o, b.over);
       if (b.over) this.open.delete(k);
@@ -195,7 +197,7 @@ export class Live {
     let p = this.playing;
     const t = Date.now();
     // Only fights. A group that's walking has nothing to watch yet, and it's in the list below with its link.
-    const next = live.find((o) => o.address === this.featured && (o.b.fighting || t - o.fought < OUTCOME)) ?? live.findLast((o) => o.b.fighting);
+    const fighting = (o: Open) => o.b.fighting && t - o.heard < SILENT, next = live.find((o) => o.address === this.featured && (fighting(o) || t - o.fought < OUTCOME)) ?? live.findLast(fighting);
     // Remember the end of the current attempt even if polling skips the gap between attempts.
     if (p?.kind === "replay" && next && p.switchAt === undefined) {
       const at = p.reel.at((t - p.since) / 1000), i = showing(p.run, at), fight = p.run.attempts[i];

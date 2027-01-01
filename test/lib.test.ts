@@ -5,7 +5,7 @@ import { between, full, lane, rates, ruler, Tape } from "../src/lib/curves.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
 import { ago, grow, more, runAt } from "../src/lib/play.ts";
-import { roster, stats } from "../src/lib/stats.ts";
+import { attendance, roster, stats } from "../src/lib/stats.ts";
 import { single, together } from "../src/lib/sums.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
@@ -258,4 +258,9 @@ test("a table for a spreadsheet", () => {
   assert.equal(csv(["a", "b"], [{ a: 'say "hi", twice', b: -1 }, { a: "=1+1" }, { a: "-x", b: true }, { a: "two\nlines" }]), 'a,b\r\n"say ""hi"", twice",-1\r\n\'=1+1,\r\n\'-x,true\r\n"two\nlines",\r\n');
   const long = text({ summary: "S.", facts: { place: "P", gone: undefined }, lists: { health: Array.from({ length: 900 }, () => ({ at_seconds: 1 })), deaths: [{ name: "A" }], loot: [] } }, "G", "http://x/y?a=1", () => ["name", "player"]);
   assert.equal(long, "S.\n\nplace: P\nguide: G\n\n## health\n900 rows: http://x/y?a=1&format=csv&list=health\n\n## deaths\nname\nA\n");
+});
+
+test("who came to a guild's runs: the newest ones, oldest first, and nobody who was anonymous", () => {
+  const at = (day: number, ...names: (string | undefined)[]) => ({ startedAt: day, players: names.map((name) => ({ cls: "Medic", name, guild: "G" })) }) as Run, l = [at(3, "Ann", "Bo"), at(2, "Ann", undefined), at(1, "Cy")];
+  const x = attendance(l, "G", 2); assert.deepEqual(x.runs, [1, 0]); assert.deepEqual(x.members, [{ name: "Ann", cls: "Medic", there: [true, true] }, { name: "Bo", cls: "Medic", there: [false, true] }]); assert.deepEqual(attendance(l, "Other").members, []);
 });

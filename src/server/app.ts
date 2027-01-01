@@ -168,7 +168,7 @@ export function makeApp(c: Config, db: Store, live: Live) {
     if (!here) return undefined;
     const groups = await db.groups(same), bosses = await db.bosses(same), boss = bosses.find((x) => x === q.boss) ?? bosses.at(-1), classes = boss === undefined ? [] : await db.classes(same, boss), cls = classes.find((c) => c === q.class);
     const [damage, healing] = boss === undefined ? [[], []] : await Promise.all([db.players(same, boss, "damage", cls), db.players(same, boss, "healing", cls)]);
-    return { same, sample: here.sample, versions: alike, groups, bosses, boss, cls, classes, damage, healing };
+    return { same, sample: here.sample, versions: alike, groups, bosses, boss, cls, classes, damage, healing, spread: boss === undefined ? [] : await db.spread(same, boss) };
   }, (res, x) => pages.boardPage(view(res), x), (x) => api.ranking(x));
   both("/player/:a", "players/:a", async (req) => {
     const address = String(req.params.a), p = await db.ofPerson(address);

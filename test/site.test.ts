@@ -397,6 +397,17 @@ test("the version and the release notes", { skip }, async () => {
   for (const p of ["/", "/how", "/rankings", "/run/nope"]) { const t = await (await get(p)).text(); assert.ok(t.includes(`FCON ${version}`), p); assert.match(t, /href="\/release-notes"/); assert.match(t, /href="https:\/\/github\.com\/Bezgelor\/fcon"/); }
 });
 
+test("classes beside each other, and who came to a guild's runs", { skip }, async () => {
+  for (const as of ["-c1", "-c2", "-c3", "-c4", "-c5"]) await ranked(0, { as });
+  const b = await json(board()), all = b.class_numbers; assert.ok(all.length > 3);
+  for (const x of all) assert.ok(x.lower_quarter_per_second <= x.middle_per_second && x.middle_per_second <= x.upper_quarter_per_second && x.upper_quarter_per_second <= x.best_per_second, x.class);
+  // Everyone once, and a healer isn't among those who do damage.
+  const people = (await db.players({ realm: "Beta", place: "Ranked Place", difficulty: "normal", players: 5, version: "9.9" }, b.boss, "damage", undefined, 10_000)).length, n = (does: string) => all.filter((x: any) => x.does === does).reduce((s: number, x: any) => s + x.players, 0);
+  assert.ok(n("healing") > 0 && n("damage") < people); const best = b.best_players.find((x: any) => x.does === "healing"); assert.equal(Math.max(...all.filter((x: any) => x.does === "healing").map((x: any) => x.best_per_second)), best.per_second);
+  const page = await text(board().replace("/api/v1", "")); assert.match(page, /Class by class/); assert.match(page, /data-draw="spread"/);
+  const g = await json("/api/v1/guilds/sample-paper-tigers"), came = g.attendance.filter((x: any) => x.name === g.roster[0].name).length; assert.equal(came, g.roster[0].runs); assert.match(await text("/guild/sample-paper-tigers"), /The last \d+ runs/);
+});
+
 test("two players or two attempts stand side by side", { skip }, async () => {
   const id = await ranked(1, { as: "-beside" }), run = await json(`/api/v1/runs/${id}`), at = (q: string) => json(`/api/v1/runs/${id}/beside?${q}`), of = (x: any, what: string) => x.numbers.find((n: any) => n.what === what);
   const x = await at("attempt=1&player=1&with_player=3"), rows = run.attempt_players.filter((p: any) => p.attempt === 1); assert.equal(of(x, "Damage").first, rows[0].damage); assert.equal(of(x, "Damage").second, rows[2].damage); assert.equal(of(x, "Damage").better, undefined, "two players don't have the same job");

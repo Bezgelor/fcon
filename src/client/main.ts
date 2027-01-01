@@ -1,7 +1,7 @@
 import { ruler, twin } from "../lib/curves.ts";
 import { graph, hasGraph, liveSpan } from "../lib/graph.ts";
 import { map } from "../lib/map.ts";
-import { bar, ids, tally } from "../lib/pencil.ts";
+import { bar, ids, spread, tally } from "../lib/pencil.ts";
 import { AFTER, showing, type Reel1 } from "../lib/fight.ts";
 import { grow, reel, runAt, type More } from "../lib/play.ts";
 import type { Run } from "../lib/types.ts";
@@ -26,6 +26,7 @@ function draw(only = "[data-draw]"): void {
     if (d.draw === "map") el.innerHTML = map(run(d.run), w, { selected, link: d.link ? (i) => `?attempt=${i + 1}#attempts` : undefined });
     else if (d.draw === "graph") el.innerHTML = !hasGraph(run(d.run)) ? "" : graph(run(d.run), w, { selected, plain: !!d.plain, span: d.span ? Number(d.span) : d.run ? undefined : paper ?? (run().live ? liveSpan(run()) : undefined), height: d.plain ? 170 : undefined });
     else if (d.draw === "twin" || d.draw === "ruler") { const x = JSON.parse(document.getElementById("twins")!.textContent!) as Twins, l = x.lanes[Number(d.lane)]; el.innerHTML = l ? twin(l.lines, x.ends, w, 84, { length: x.length, top: l.top, colors: ["var(--a)", "var(--o)"], seed: 11 + Number(d.lane) * 7, deaths: l.deaths }) : ruler(w, x.length); }
+    else if (d.draw === "spread") el.innerHTML = spread(w, d.at!.split(" ").map(Number), d.color || "var(--a)", Number(d.seed));
     else if (d.draw === "tally") el.innerHTML = tally(w, Number(d.n), d.color || "var(--foe)");
     else if (d.draw === "bar") { const narrow = !!d.unit && document.querySelector(".page")!.clientWidth <= 560; el.innerHTML = bar(w, Number(d.share), d.text! + (narrow ? " " + d.unit : ""), d.color || "var(--a)", Number(d.seed), narrow ? 122 : 58); }
   }

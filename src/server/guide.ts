@@ -20,6 +20,7 @@ export const FIELDS: Record<string, [Type, string]> = {
   which: ["text", "Which attempts are added up: all, won, or failed"], attempts: ["number", "How many attempts"], players: ["number", "How many players"], bosses_defeated: ["number", "How many bosses were defeated"], runs: ["number", "How many runs"],
   what: ["text", "What was measured"], unit: ["text", "seconds, count, per second, or percent"], first: ["number", "The first one's value"], second: ["number", "The second one's value"], difference: ["number", "First minus second"], better: ["text", "Which one did better: first, second, or same. Empty where that can't be said"], first_uses: ["number", "How often it landed on the first side"], second_uses: ["number", "How often it landed on the second side"], first_side: ["text", "What stands first"], second_side: ["text", "What stands second"], where: ["text", "Where it happened"], value: ["text", "The value"],
   rank: ["number", "Place in this ranking. Two with the same value share one"], of: ["number", "How many are ranked there"], seconds: ["number", "Time in seconds"], per_second: ["number", "Damage or healing for each second of a won fight"], others: ["number", "How many others are compared"], ahead_of_percent: ["number", "How many of them are behind, in percent. Empty while there are fewer than five"],
+  middle_per_second: ["number", "The middle player's damage or healing for each second of a won fight"], lower_quarter_per_second: ["number", "A quarter of the players are below this"], upper_quarter_per_second: ["number", "A quarter of the players are above this"], best_per_second: ["number", "The best player's"],
   tries: ["number", "How many attempts"], won: ["number", "How many of them were won"], fastest_seconds: ["number", "Fastest won attempt, in seconds"], best_damage_per_second: ["number", "Best won attempt"], usual_damage_per_second: ["number", "The middle one of all won attempts"], best_healing_per_second: ["number", "Best won attempt"], usual_healing_per_second: ["number", "The middle one of all won attempts"],
   date: ["text", "The day it came out"], heading: ["text", "The version in one line"], changes: ["text", "What changed"],
 };
@@ -45,11 +46,13 @@ export const LISTS = {
   numbers: ["The numbers side by side", ["boss", "what", "unit", "first", "second", "difference", "better"]],
   rankings: ["Places that have rankings", ["page", "api", "sample", "realm", "version", "place", "difficulty", "players", "runs", "started"]],
   groups: ["The best groups", ["kind", "boss", "rank", "of", "seconds", "deaths", "guild", "members", "started", "run"]],
+  class_numbers: ["Each class at this boss, everyone once with their best", ["class", "does", "boss", "players", "middle_per_second", "lower_quarter_per_second", "upper_quarter_per_second", "best_per_second"]],
   best_players: ["The best players", ["does", "boss", "rank", "of", "per_second", "name", "class", "role", "guild", "started", "run"]],
   bosses: ["Each boss, from these runs", ["boss", "place", "difficulty", "players", "tries", "won", "fastest_seconds", "best_damage_per_second", "usual_damage_per_second", "best_healing_per_second", "usual_healing_per_second"]],
   standings: ["Beside others of the same class, in public runs of the same kind", ["boss", "place", "difficulty", "players", "version", "class", "does", "per_second", "others", "ahead_of_percent"]],
   records: ["Records", ["what", "value", "where"]],
   killers: ["What the deaths came from", ["from", "times"]],
+  attendance: ["Who came to which run", ["started", "place", "run", "name", "class"]],
   roster: ["Members of the guild in these runs", ["name", "class", "runs"]],
   notes: ["Release notes", ["version", "date", "heading", "changes"]],
 } satisfies Record<string, [string, string[]]>;
@@ -70,9 +73,9 @@ export const ADDRESSES: Address[] = [
   { path: "/api/v1/runs/{run}/beside", page: "/run/{run}/beside", about: "Two attempts of a run side by side, or two players. Without parameters, FCON picks two", lists: ["numbers", "both_abilities"], params: [["attempt", "The first side: this attempt, from 1", "1"], ["player", "The first side: only this player, from 1", "1"], ["with_attempt", "The second side's attempt"], ["with_player", "The second side's player"]] },
   { path: "/api/v1/runs/{run}/compare", page: "/run/{run}/compare", about: "Two runs of the same kind side by side", lists: ["runs", "numbers"], params: [["with", "The other run. Without it, the newest public one that fits"]] },
   { path: "/api/v1/players/{player}", page: "/player/{player}", about: "One player's runs, bests, and records", lists: ["runs", "bosses", "standings", "records", "killers"] },
-  { path: "/api/v1/guilds/{guild}", page: "/guild/{guild}", about: "A guild's runs: those where more than half the group was from there", lists: ["runs", "bosses", "roster", "records", "killers"] },
+  { path: "/api/v1/guilds/{guild}", page: "/guild/{guild}", about: "A guild's runs: those where more than half the group was from there", lists: ["runs", "bosses", "roster", "attendance", "records", "killers"] },
   { path: "/api/v1/rankings", page: "/rankings", about: "Every place that has rankings", lists: ["rankings"] },
-  { path: "/api/v1/rankings/board", page: "/rankings/board", about: "The best groups and players of one place. Follow the addresses in the list above", lists: ["groups", "best_players"], params: [["realm", "Game server"], ["place", "Place"], ["difficulty", "Difficulty"], ["players", "Group size"], ["version", "Version of the game server"], ["boss", "Players: for this boss"], ["class", "Players: only this class", "Medic"]] },
+  { path: "/api/v1/rankings/board", page: "/rankings/board", about: "The best groups and players of one place. Follow the addresses in the list above", lists: ["groups", "best_players", "class_numbers"], params: [["realm", "Game server"], ["place", "Place"], ["difficulty", "Difficulty"], ["players", "Group size"], ["version", "Version of the game server"], ["boss", "Players: for this boss"], ["class", "Players: only this class", "Medic"]] },
   { path: "/api/v1/release-notes", page: "/release-notes", about: "What's new in FCON", lists: ["notes"] },
 ];
 export const FORMATS: Param[] = [["format", "json (without it), csv for one list as a table, or text for all of it to read or paste", "csv"], ["list", "With format=csv: which list. Without it, the first one", "players"]];

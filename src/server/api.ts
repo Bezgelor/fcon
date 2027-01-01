@@ -2,7 +2,7 @@ import { besideAbilities, besideRows, called } from "../lib/beside.ts";
 import { sum, type Curves, type Over } from "../lib/curves.ts";
 import { parts } from "../lib/fight.ts";
 import { ahead } from "../lib/marks.ts";
-import { bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
+import { attendance, bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
 import { single, together, WHICH, type Sum } from "../lib/sums.ts";
 import { GROUND, UNKNOWN, type Player, type Run } from "../lib/types.ts";
 import { clock, compareTables, groupSize, labels, outcome, plural, verdict, whole, type Row as Numbers } from "../lib/words.ts";
@@ -118,8 +118,8 @@ export class Api {
     return { summary: `${me?.name ?? "A player"}${me ? `, ${me.cls}` : ""}, on ${p.realm}: ${this.sayStats(s)}`, facts: { ...this.to("players", p.address), realm: p.realm, name: me?.name, class: me?.cls, guild: me?.guild, ...this.counted(s) }, lists: { runs: p.runs.map((r) => ({ ...this.brief(r), player: r.slot + 1 })), bosses: this.own(p.seen), standings: p.standings.map((x) => ({ boss: x.boss, place: x.place, difficulty: x.difficulty, players: x.players, version: x.version, class: x.cls, does: x.kind, per_second: round(x.value), others: x.others, ahead_of_percent: ahead(x.below, x.others) })), ...this.both(s) } };
   }
   guild(g: Guild): Answer {
-    const seen = g.runs.map((r) => ({ run: r.run, me: -1 })), s = stats(seen);
-    return { summary: `${g.name ?? "A guild"}, on ${g.realm}: ${this.sayStats(s)}`, facts: { ...this.to("guilds", g.address), realm: g.realm, name: g.name ?? undefined, ...this.counted(s) }, lists: { runs: g.runs.map(this.brief), bosses: this.own(seen), roster: g.name ? roster(g.runs.map((r) => r.run), g.name).map((m) => ({ name: m.name, class: m.cls, runs: m.runs })) : [], ...this.both(s) } };
+    const seen = g.runs.map((r) => ({ run: r.run, me: -1 })), s = stats(seen), came = g.name ? attendance(g.runs.map((r) => r.run), g.name, 100) : undefined;
+    return { summary: `${g.name ?? "A guild"}, on ${g.realm}: ${this.sayStats(s)}`, facts: { ...this.to("guilds", g.address), realm: g.realm, name: g.name ?? undefined, ...this.counted(s) }, lists: { runs: g.runs.map(this.brief), bosses: this.own(seen), roster: g.name ? roster(g.runs.map((r) => r.run), g.name).map((m) => ({ name: m.name, class: m.cls, runs: m.runs })) : [], attendance: came ? came.runs.flatMap((at, i) => came.members.filter((m) => m.there[i]).map((m) => ({ started: new Date(g.runs[at].run.startedAt).toISOString(), place: g.runs[at].run.place, run: this.to("runs", g.runs[at].address).page, name: m.name, class: m.cls }))) : [], ...this.both(s) } };
   }
   private board = (k: Listed | Board["same"], more = {}) => ({ page: this.at(rankingAt(k, more)), api: this.at("/api/v1" + rankingAt(k, more)) });
   rankings(l: Listed[]): Answer { return { summary: l.length ? `${l.length} ${plural(l.length, "ranking")}. Each place, difficulty, group size, server, and version has its own.` : "Nothing is ranked yet.", facts: {}, lists: { rankings: l.map((x) => ({ ...this.board(x), sample: yes(x.sample), realm: x.realm, version: x.version, place: x.place, difficulty: x.difficulty, players: x.players, runs: x.runs, started: new Date(x.latest).toISOString() })) } }; }
@@ -127,6 +127,7 @@ export class Api {
     const from = (x: Placed) => ({ started: new Date(x.started_at).toISOString(), run: this.to("runs", x.address).page }), who = (l: Player[]) => labels({ players: l } as Run).join(", "), best = (does: string, l: Board["damage"]): Row[] => l.map((x) => ({ does, boss: x.boss, rank: x.place, of: x.of, per_second: round(x.value), name: x.player.name ?? x.player.cls, class: x.player.cls, role: x.player.role, guild: x.player.guild, ...from(x) }));
     return { summary: `The best of ${whole(b.versions.find((x) => x.version === b.same.version)?.runs ?? 0)} public runs of ${b.same.place}, ${b.same.difficulty}, ${groupSize(b.same.players).toLowerCase()}, on ${b.same.realm} ${b.same.version}. Everyone appears once, with their best.`, facts: { ...this.board(b.same, { boss: b.boss, class: b.cls }), sample: yes(b.sample), ...b.same, boss: b.boss, class: b.cls, bosses: b.bosses.join("; "), classes: b.classes.join("; ") }, lists: {
       groups: b.groups.map((g) => ({ kind: { run: "fastest run", deaths: "fewest deaths", kill: "fastest kill" }[g.kind], boss: g.boss || undefined, rank: g.place, of: g.of, ...(g.kind === "deaths" ? { deaths: g.value } : { seconds: round(g.value) }), guild: g.guild ?? undefined, members: who(g.players), ...from(g) })),
+      class_numbers: b.spread.map((x) => ({ class: x.cls, does: x.kind, boss: b.boss, players: x.players, middle_per_second: round(x.middle), lower_quarter_per_second: round(x.low), upper_quarter_per_second: round(x.high), best_per_second: round(x.best) })),
       best_players: [...best("damage", b.damage), ...best("healing", b.healing)],
     } };
   }

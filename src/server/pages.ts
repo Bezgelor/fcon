@@ -6,13 +6,13 @@ import { OVER, rates, type Curves, type Over } from "../lib/curves.ts";
 import { cast, parts, SHOWN } from "../lib/fight.ts";
 import { hasGraph } from "../lib/graph.ts";
 import { hasMap } from "../lib/map.ts";
-import { filters, smallArrow } from "../lib/pencil.ts";
+import { filters, shaky, smallArrow, stroke } from "../lib/pencil.ts";
 import { ahead, FEW, type Kind } from "../lib/marks.ts";
-import { bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
+import { attendance, bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
 import { count, single, together, WHICH, type Sum, type Which } from "../lib/sums.ts";
 import { bossesOf, clock, compareLine, compareTables, groupSize, killers, labels, oneLiner, outcome, plural, remark, short, shortName, verdict, whole, wipes } from "../lib/words.ts";
 import { GROUND, UNKNOWN, type Attempt, type Run } from "../lib/types.ts";
-import type { Group, Listed, One, Row, Same, Standing } from "./db.ts";
+import type { Group, Listed, One, Row, Same, Spread, Standing } from "./db.ts";
 import { addressOf, ADDRESSES, FIELDS, FORMATS, LISTS, RULES_OF_DATA } from "./guide.ts";
 import { KINDS, type Ask, type Found } from "./events.ts";
 import { data, html, raw, type Html } from "./html.ts";
@@ -199,13 +199,15 @@ export function playerPage(v: View, p: Person): string {
 ${s.killers.length ? html`<div class="wrap sec">${tape("What gets you")}${killed(s.killers)}</div>` : ""}${runList(p.runs, v, "Runs")}${secret("its")}`);
 }
 
+/** A check mark in pencil. */
+const tick = (i: number) => raw(`<svg width="20" height="18" aria-hidden="true">${stroke(shaky([[3, 10], [8, 15], [17, 3]], i + 2, 1.5), "var(--a)", 3)}</svg>`);
 export interface Guild { address: string; realm: string; name: string | null; runs: Full[] }
 export function guildPage(v: View, g: Guild): string {
-  const name = g.name ?? "Guild", s = stats(g.runs.map((r) => ({ run: r.run, me: -1 }))), members = roster(g.runs.map((r) => r.run), name), o = { title: `${name} · FCON`, api: `/api/v1/guilds/${g.address}`, sample: g.runs.some((r) => r.sample), hero: plainHero(name, `Guild on ${g.realm}.`) };
+  const name = g.name ?? "Guild", s = stats(g.runs.map((r) => ({ run: r.run, me: -1 }))), members = roster(g.runs.map((r) => r.run), name), came = attendance(g.runs.map((r) => r.run), name), o = { title: `${name} · FCON`, api: `/api/v1/guilds/${g.address}`, sample: g.runs.some((r) => r.sample), hero: plainHero(name, `Guild on ${g.realm}.`) };
   if (!g.runs.length) return page(v, o, html`<div class="wrap sec"><p class="lead">No guild runs yet. A run belongs here when more than half the group is from the guild.</p></div>${secret("its")}`);
   return page(v, o, html`<div class="wrap sec">${facts(s)}</div>${records(s)}${ownBests(g.runs.map((r) => ({ run: r.run, me: -1 })))}
 ${s.killers.length ? html`<div class="wrap sec">${tape("What gets everyone")}${killed(s.killers)}</div>` : ""}
-<div class="wrap sec">${tape("Who was there")}<div class="crew">${members.map((m, i) => html`<div>${raw(figure({ cls: m.cls, name: m.name }, false, i, 64))}<span><b>${m.name}</b><small>${m.cls}, ${m.runs} ${plural(m.runs, "run")}</small></span></div>`)}</div></div>${runList(g.runs, v, "Runs with more than half the group from here")}${secret("its")}`);
+<div class="wrap sec">${tape("Who was there")}<div class="crew">${members.map((m, i) => html`<div>${raw(figure({ cls: m.cls, name: m.name }, false, i, 64))}<span><b>${m.name}</b><small>${m.cls}, ${m.runs} ${plural(m.runs, "run")}</small></span></div>`)}</div>${came.members.length && came.runs.length > 1 ? html`<h3 class="gap">The last ${came.runs.length} runs</h3><div class="nums came">${table("", ["", ...came.runs.map((i) => new Date(g.runs[i].run.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: v.zone })), "Came to"], came.members.slice(0, 40).map((m) => [m.name, ...m.there.map((x, i) => (x ? html`<a href="/run/${g.runs[came.runs[i]].address}" title="${g.runs[came.runs[i]].run.place}" aria-label="There: ${g.runs[came.runs[i]].run.place}">${tick(i)}</a>` : "")), `${m.there.filter(Boolean).length} of ${came.runs.length}`]))}</div>` : ""}<p class="note tight">Whoever was anonymous in a run isn't listed for it.</p></div>${runList(g.runs, v, "Runs with more than half the group from here")}${secret("its")}`);
 }
 
 /* ---------- two players or two attempts side by side ---------- */
@@ -270,7 +272,7 @@ ${[...rows.values()].map((x) => html`<a class="op rk" href="${rankingAt(x)}"><sp
 <p class="note">${rows.size ? "Each place, difficulty, group size, server, and version has rankings of its own. They're never mixed." : "Nothing here yet. It fills in with the first finished run that its group makes public."}</p></div>`);
 }
 
-export interface Board { same: Same; sample: boolean; versions: Listed[]; groups: Group[]; bosses: string[]; boss?: string; cls?: string; classes: string[]; damage: One[]; healing: One[] }
+export interface Board { same: Same; sample: boolean; versions: Listed[]; groups: Group[]; bosses: string[]; boss?: string; cls?: string; classes: string[]; damage: One[]; healing: One[]; spread: Spread[] }
 /** Who it was: the guild, or the players' names. */
 const team = (g: Group) => g.guild ?? some(labels({ players: g.players } as Run), 5);
 export function boardPage(v: View, b: Board): string {
@@ -278,12 +280,14 @@ export function boardPage(v: View, b: Board): string {
   const row = (n: number, name: string, about: string, share: number, text: string, to: string, at: Date, seed: number, color = "") => html`<a class="rank" href="/run/${to}"><span class="s">${n}</span><span><b>${name}</b><small>${about}${about ? ", " : ""}${shortDay(+at, v.zone)}</small></span>${pencilBar(share, text, seed, color)}</a>`;
   const groups = (title: string, l: Group[], text: (n: number) => string) => (l.length ? html`<div class="board"><h3>${title}</h3>${l.map((g, i) => row(g.place, team(g), g.guild ? some(labels({ players: g.players } as Run), 5) : "", g.value === l.at(-1)!.value ? 1 : Math.max(0.02, g.value / l.at(-1)!.value), text(g.value), g.address, g.started_at, i))}</div>` : "");
   const players = (title: string, l: One[], color: string) => (l.length ? html`<div class="board"><h3>${title}</h3>${l.map((p, i) => row(p.place, p.player.name ?? p.player.cls, `${p.player.cls}${p.player.role && p.player.role !== "Damage" ? `, ${p.player.role.toLowerCase()}` : ""}${p.player.guild ? `, ${p.player.guild}` : ""}`, p.value / l[0].value, short(p.value), p.address, p.started_at, i + 20, color))}${l[0].of > l.length ? html`<p class="note tight">The first ${l.length} of ${l[0].of}.</p>` : ""}</div>` : "");
+  const spreads = (title: string, l: Spread[], color: string) => { const few = l.filter((x) => x.players < FEW), rest = l.filter((x) => x.players >= FEW), top = Math.max(...rest.map((x) => x.best)); return rest.length ? html`<div class="board"><h3>${title}</h3>${rest.map((x, i) => html`<div class="sprd"><span><b>${x.cls}</b><small>${x.players} players</small></span><div data-draw="spread" data-at="${[x.low, x.middle, x.high, x.best].map((n) => (n / top).toFixed(3)).join(" ")}" data-color="${color}" data-seed="${i * 5 + 3}"></div><span class="r tn"><b>${short(x.middle)}</b><small>best ${short(x.best)}</small></span></div>`)}${few.length ? html`<p class="note tight">Too few so far: ${few.map((x) => x.cls).join(", ")}.</p>` : ""}</div>` : ""; };
   const pick = (label: string, to: string, on: boolean) => html`<a href="${to}#players" data-soft${on ? raw(' aria-current="true"') : ""}><span>${label}</span></a>`, of = (kind: string, boss = "") => b.groups.filter((g) => g.kind === kind && g.boss === boss);
   return page(v, { title: `${k.place} rankings · FCON`, tab: "rankings", sample: b.sample, api, hero }, html`<div class="wrap sec">
 ${b.versions.length > 1 ? html`<div class="tabs one">${b.versions.map((x) => html`<a href="${rankingAt(x)}" data-soft${x.version === k.version ? raw(' aria-current="true"') : ""}><span>${x.version}<small>${x.runs} ${plural(x.runs, "run")}</small></span></a>`)}</div>` : ""}
 ${tape("Groups")}<div class="boards">${groups("Fastest run", of("run"), clock)}${groups("Fewest deaths", of("deaths"), (n) => (n ? whole(n) : "None"))}${b.bosses.map((x) => groups(`Fastest: ${x}`, of("kill", x), clock))}</div></div>
 ${b.boss ? html`<div class="wrap sec" id="players">${tape("Players")}<div class="tabs one">${b.bosses.map((x) => pick(shortName(x), rankingAt(k, { boss: x, class: b.cls }), x === b.boss))}</div><div class="tabs one">${pick("All classes", rankingAt(k, { boss: b.boss }), !b.cls)}${b.classes.map((c) => pick(c, rankingAt(k, { boss: b.boss, class: c }), c === b.cls))}</div>
-<div class="boards">${players("Damage per second", b.damage, "")}${players("Healing per second", b.healing, "var(--o)")}</div></div>` : ""}
+<div class="boards">${players("Damage per second", b.damage, "")}${players("Healing per second", b.healing, "var(--o)")}</div></div>
+${b.spread.some((x) => x.players >= FEW) ? html`<div class="wrap sec">${tape("Class by class")}<div class="boards">${spreads("Damage per second", b.spread.filter((x) => x.kind === "damage"), "")}${spreads("Healing per second", b.spread.filter((x) => x.kind === "healing"), "var(--o)")}</div><p class="note tight">${b.boss}. The line is the middle player of the class, half of them are inside the box, and the cross is the best. Everyone counts once: as a healer if they healed more than they hurt, and otherwise under damage, tanks as well. A class needs ${FEW} players to be here.</p></div>` : ""}` : ""}
 <div class="wrap"><p class="note">Each group and each player appears once, with their best. Only won fights and finished public runs count. Numbers say little about who interrupted, dodged, or kept the others alive, so look at the run as well.</p></div>`);
 }
 

@@ -63,6 +63,13 @@ export function bests(seen: Seen[]): Own[] {
   const both = (l: number[]) => (l.length ? { best: Math.max(...l), usual: middle(l) } : undefined);
   return [...all.values()].map(({ d, h, ...o }) => ({ ...o, damage: both(d), healing: both(h) })).sort((a, b) => a.place.localeCompare(b.place));
 }
+/** Who came to the newest runs, those who came most often first. `runs` are places in the list that was given, the newest last. */
+export function attendance(l: Run[], guild: string, most = 12): { runs: number[]; members: { name: string; cls: string; there: boolean[] }[] } {
+  const runs = [...l.keys()].sort((a, b) => l[a].startedAt - l[b].startedAt).slice(-most), all = new Map<string, { name: string; cls: string; there: boolean[] }>();
+  runs.forEach((at, i) => { for (const p of l[at].players) if (p.name && p.guild === guild) { const m = all.get(p.name) ?? { name: p.name, cls: p.cls, there: runs.map(() => false) }; m.cls = p.cls; m.there[i] = true; all.set(p.name, m); } });
+  const n = (x: boolean[]) => x.filter(Boolean).length;
+  return { runs, members: [...all.values()].sort((a, b) => n(b.there) - n(a.there) || a.name.localeCompare(b.name)) };
+}
 /** The members seen in a guild's runs, by how often they were there. */
 export function roster(runs: Run[], guild: string): { name: string; cls: string; runs: number }[] {
   const m = new Map<string, { name: string; cls: string; runs: number }>();

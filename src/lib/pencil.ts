@@ -45,6 +45,11 @@ export function shaky(pts: Point[], seed: number, amp = 1): string {
   return d + `L${f1(z[0])} ${f1(z[1])}`;
 }
 
+/** Where a group of numbers lies: a shaded box for the middle half, a line for the middle one, and a cross for the best. All from 0 to 1. */
+export function spread(w: number, [low, middle, high, best]: number[], color: string, seed: number): string {
+  const H = 30, x = (v: number) => 4 + v * (w - 12), a = x(low), b = Math.max(a + 3, x(high)), box = shaky([[a, 6], [b, 5], [b, 5.5], [b, 24], [b, 24.5], [a, 25], [a, 24.5], [a, 6]], seed, 1);
+  return `<svg width="${w}" height="${H}" aria-hidden="true">${stroke(shaky([[x(0), 15], [x(0.5), 15.6], [x(1), 15]], seed + 1, 1), "var(--dim)", 1, 'opacity="0.5"')}${hatch(box, [a, 5, b, 25], color, 5, seed + 2, 1.8, 0.7)}${stroke(box, color, 1.8)}${stroke(`M${f1(x(middle))} 2L${f1(x(middle))} 28`, INK, 3)}${cross(x(best), 15, 4.5, seed + 3, color, 2.6)}</svg>`;
+}
 export const stroke = (d: string, color: string, width: number, extra = ""): string =>
   `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
 

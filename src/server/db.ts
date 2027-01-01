@@ -18,6 +18,8 @@ export interface Listed extends Same { sample: boolean; runs: number; latest: Da
 /** A place in a ranking. Two with the same value share a place. */
 export interface Placed { boss: string; value: number; place: number; of: number; address: string; started_at: Date }
 export interface Group extends Placed { kind: "run" | "deaths" | "kill"; players: Player[]; guild: string | null }
+/** One class at one boss, for each second of a won fight. Half of its players are between `low` and `high`. */
+export interface Spread { cls: string; kind: "damage" | "healing"; players: number; low: number; middle: number; high: number; best: number }
 export interface One extends Placed { player: Player }
 /** A player's best result, and how many of the others with the same class are behind it. */
 export interface Standing extends Same { boss: string; kind: "damage" | "healing"; cls: string; value: number; below: number; others: number; latest: Date }
@@ -181,6 +183,18 @@ export class Store {
   /** The bosses somebody has defeated there, in the order they're met. */
   async bosses(k: Same): Promise<string[]> { return (await this.pool.query(`SELECT m.boss FROM marks m JOIN runs r ON r.id = m.run_id JOIN servers s ON s.id = r.server_id WHERE ${SAME} AND m.kind = 'kill' GROUP BY m.boss ORDER BY avg(m.attempt), m.boss`, keyOf(k))).rows.map((r) => r.boss); }
   async classes(k: Same, boss: string): Promise<string[]> { return (await this.pool.query(`SELECT DISTINCT m.cls FROM marks m JOIN runs r ON r.id = m.run_id JOIN servers s ON s.id = r.server_id WHERE ${SAME} AND m.boss = $6 AND m.cls IS NOT NULL ORDER BY m.cls`, [...keyOf(k), boss])).rows.map((r) => r.cls); }
+  /**
+   * How a boss goes for each class: everyone once, with their best. Whoever healed more than they hurt counts as a healer there, and the others don't,
+   * so a class that can do both isn't measured by the wrong half.
+   */
+  async spread(k: Same, boss: string): Promise<Spread[]> {
+    return (await this.pool.query(`WITH best AS (
+        SELECT m.cls, m.kind, max(m.value) AS v FROM marks m JOIN runs r ON r.id = m.run_id JOIN servers s ON s.id = r.server_id LEFT JOIN run_people q ON q.run_id = m.run_id AND q.slot = m.slot
+        WHERE ${SAME} AND m.boss = $6 AND m.kind IN ('damage', 'healing') AND NOT EXISTS (SELECT 1 FROM marks o WHERE o.run_id = m.run_id AND o.attempt = m.attempt AND o.slot = m.slot AND o.kind IN ('damage', 'healing') AND o.kind <> m.kind AND o.value > m.value)
+        GROUP BY m.cls, m.kind, ${WHO_IS})
+      SELECT cls, kind, count(*)::int AS players, percentile_cont(0.25) WITHIN GROUP (ORDER BY v) AS low, percentile_cont(0.5) WITHIN GROUP (ORDER BY v) AS middle, percentile_cont(0.75) WITHIN GROUP (ORDER BY v) AS high, max(v) AS best
+      FROM best GROUP BY cls, kind ORDER BY kind, middle DESC`, [...keyOf(k), boss])).rows;
+  }
   /** The best players on one boss, each with their best result only. The name is the one from that run. */
   async players(k: Same, boss: string, kind: Kind, cls?: string, limit = 25): Promise<One[]> {
     return (await this.pool.query(`WITH best AS (

@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.11.0 (January 1, 2027)
+
+How your class does, and who came along
+
+- Each boss in the rankings shows the classes beside each other: where the middle player is, where half of them are, and who did best. Healers and everyone else are counted apart, and a class needs five players to be there.
+- A guild's page shows who came to each of its last twelve runs.
+
 ## 0.10.0 (January 1, 2027)
 
 Two side by side

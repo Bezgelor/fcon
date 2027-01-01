@@ -230,14 +230,14 @@ export class FightView {
     if (this.rope.hidden) return;
     const all = hurt + healed, lead = all ? (healed - hurt) / all : 0, word = all < 1 ? "All quiet" : lead > 0.06 ? "Healing is ahead" : lead < -0.06 ? "Going downhill" : "Holding even";
     if (!this.rope.firstChild) this.rope.append(el("span", "fv-hurt"), picture("fv-knot"), el("span", "fv-healed"), el("b", "h"));
-    const [a, s, b, w] = this.rope.children, W = s.getBoundingClientRect().width, mid = W / 2, x = mid + lead * mid * 0.72;
+    const [a, s, b, w] = this.rope.children, W = s.clientWidth, mid = W / 2, x = mid + lead * mid * 0.72;
     a.textContent = `${whole(hurt)} taken`; b.textContent = `${whole(healed)} healed`; w.textContent = word; w.className = `h ${lead < -0.06 ? "bad" : lead > 0.06 ? "good" : ""}`;
     if (!s.firstChild) s.append(svg("path", { fill: "none", stroke: "var(--cont)", "stroke-width": 7, "stroke-linecap": "round" }), svg("path", { fill: "none", stroke: "var(--map)", "stroke-width": 1.6, "stroke-dasharray": "3 7" }), svg("path", { stroke: "var(--dim)", "stroke-width": 2, "stroke-dasharray": "4 5" }), svg("path", { class: "fv-tie", d: "M-9-13L0 0L-9 13M9-13L0 0L9 13", fill: "none", stroke: "var(--pen)", "stroke-width": 4.6, "stroke-linecap": "round" }));
     const d = `M4 20Q${f1(W * 0.25)} 17 ${f1(mid)} 20T${f1(W - 4)} 20`;
     s.children[0].setAttribute("d", d); s.children[1].setAttribute("d", d); s.children[2].setAttribute("d", `M${f1(mid)} 3V37`); (s.children[3] as SVGElement).style.transform = `translate(${f1(x)}px,20px)`;
   }
   private graph(): void {
-    const { a } = this, W = this.line.getBoundingClientRect().width, head = Math.min(this.from.head(), this.end()), until = this.a.going || this.from.smooth ? Math.max(60, Math.ceil((head - a.start + 15) / 60) * 60) : a.length;
+    const { a } = this, W = this.line.clientWidth, head = Math.min(this.from.head(), this.end()), until = this.a.going || this.from.smooth ? Math.max(60, Math.ceil((head - a.start + 15) / 60) * 60) : a.length;
     if (!W) return;
     const x = (t: number) => ((t - a.start) / until) * W, y = (h: number) => 74 - h * 0.66, b: Point[] = [], p: Point[] = [], extra: SVGElement[] = [];
     // One point for about every two pixels is all anyone can see.

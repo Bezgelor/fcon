@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.6.2 (January 1, 2027)
+
+More fits on your screen
+
+- On computers, everything is about 15% smaller, so a whole fight fits on more screens. Phones and narrow windows stay as they were.
+- The top of each page is lower, so the fight starts higher up.
+
 ## 0.6.1 (January 1, 2027)
 
 Know which version you're looking at

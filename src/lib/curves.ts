@@ -1,3 +1,4 @@
+import type { Band, Bands } from "./bands.ts";
 import { cross, esc, f1, hand, hatch, INK, PAPER, shaky, stroke, type Point } from "./pencil.ts";
 
 /** What can be drawn over time, and how the page calls it. */
@@ -7,12 +8,12 @@ export type Over = keyof typeof OVER;
  * One fight over time. Every list of numbers has one for each step of `step` seconds, from the pull on.
  * In a crowd, only those we draw have lines of their own. `everyone` has them all.
  */
-export interface Curves { start: number; length: number; step: number; everyone: Record<Over, number[]>; players: ({ player: number } & Record<Over, number[]>)[]; abilities: Curve[] }
+export interface Curves { start: number; length: number; step: number; everyone: Record<Over, number[]>; players: ({ player: number } & Record<Over, number[]>)[]; abilities: Curve[]; /** Buffs and debuffs. Missing when the server doesn't record them, and in runs from before we kept them. */ bands?: Band[] }
 /** One ability of one player. `n` begins at step `from`, and there's nothing before or after. */
 export interface Curve { player: number; kind: Over; ability: string; /** Who it came from, for damage taken. */ by?: string; total: number; from: number; n: number[] }
 
 /** A fight has at most this many steps. When it gets longer, the steps do, too: one second, then two, four, and so on. */
-const MOST = 240;
+export const STEPS = 240;
 /** Collects one fight's numbers while it goes on. */
 export class Tape {
   private step = 1;
@@ -20,14 +21,18 @@ export class Tape {
   /** `t` is in seconds from the pull. */
   add(kind: Over, player: number, ability: string, by: string | undefined, t: number, n: number): void {
     if (!n) return;
-    while (t >= this.step * MOST) { this.step *= 2; for (const r of this.rows.values()) r.n = halve(r.n); }
+    while (t >= this.step * STEPS) this.wider();
     const k = `${kind}|${player}|${by ?? ""}|${ability}`, i = Math.max(0, Math.floor(t / this.step));
     let r = this.rows.get(k);
     if (!r) this.rows.set(k, (r = { player, kind, ability, ...(by === undefined ? {} : { by }), n: [] }));
     while (r.n.length <= i) r.n.push(0);
     r.n[i] += n;
   }
-  curves(start: number, length: number, who: number[]): Curves {
+  private wider(): void { this.step *= 2; for (const r of this.rows.values()) r.n = halve(r.n); }
+  curves(start: number, length: number, who: number[], held?: Bands): Curves {
+    // Both are drawn below each other, so they need the same steps.
+    if (held) while (this.step < held.fit(length)) this.wider();
+    const bands = held?.over(length, this.step, who);
     const size = Math.max(1, Math.ceil(length / this.step), ...[...this.rows.values()].map((r) => r.n.length)), none = (): Record<Over, number[]> => ({ damage: Array(size).fill(0), healing: Array(size).fill(0), taken: Array(size).fill(0) });
     const everyone = none(), players = who.map((player) => ({ player, ...none() })), abilities: Curve[] = [];
     for (const r of this.rows.values()) {
@@ -35,10 +40,10 @@ export class Tape {
       r.n.forEach((n, i) => { everyone[r.kind][i] += n; if (own) own[r.kind][i] += n; });
       if (own) abilities.push({ ...r, total: sum(r.n), from, n: r.n.slice(from) });
     }
-    return { start, length, step: this.step, everyone, players, abilities: abilities.sort((a, b) => b.total - a.total) };
+    return { start, length, step: this.step, everyone, players, abilities: abilities.sort((a, b) => b.total - a.total), ...(bands ? { bands } : {}) };
   }
 }
-const halve = (l: number[]) => Array.from({ length: Math.ceil(l.length / 2) }, (_, i) => l[2 * i] + (l[2 * i + 1] ?? 0));
+export const halve = (l: number[]) => Array.from({ length: Math.ceil(l.length / 2) }, (_, i) => l[2 * i] + (l[2 * i + 1] ?? 0));
 export const sum = (l: number[]): number => l.reduce((a, b) => a + b, 0);
 /** An ability's numbers for the whole fight, like everybody else's. */
 export const full = (c: Curve, size: number): number[] => Array.from({ length: size }, (_, i) => c.n[i - c.from] ?? 0);

@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.13.0 (January 2, 2027)
+
+Who had which buff, and when
+
+- The graphs of a fight have two new views, Buffs and Debuffs. For the group they show how many players had each one, and for the boss when it was on. Choose a buff to see who had it, or a player to see everything on them and everything they gave to others.
+- The exact numbers show for how much of the fight each player had each buff, who kept up which debuff on the boss, and who dispelled what.
+- "Everything that happened" lists them too: each time one landed, was renewed, ran out, or was taken off. The same is in the downloads.
+- So far only the made-up runs have buffs. A game server has to send them, and the protocol now says how.
+
 ## 0.12.0 (January 1, 2027)
 
 Before the group gave up

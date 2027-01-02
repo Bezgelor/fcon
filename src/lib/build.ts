@@ -1,6 +1,7 @@
+import { aura, Bands, type Aura } from "./bands.ts";
 import { Tape, type Curves } from "./curves.ts";
 import { cast } from "./fight.ts";
-import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Detail, type Drop, type Player, type Role, type Run, type Stop, type Toward, type Use, type Words } from "./types.ts";
+import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Detail, type Dispel, type Drop, type Player, type Role, type Run, type Stop, type Toward, type Use, type Words } from "./types.ts";
 
 /** One line of the stream (protocol/README.md). Its own fields were checked against protocol/schema.json before it gets here. */
 export interface Event { t: number; e: string; [field: string]: any }
@@ -16,9 +17,9 @@ const BRIEF = 3;
 export const MOST_PLAYERS = 200;
 /** Whoever does something is active for this many seconds from then on. About one global cooldown and a short cast. Ticks of an effect over time don't count. */
 const BUSY = 3;
-const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000 };
+const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000, auras: 50_000 };
 
-interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape; /** When each player last did something, and the active seconds before that. */ busy: Map<number, { last: number; before: number }> }
+interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape; bands: Bands; dispels: Map<string, Dispel>; /** When each player last did something, and the active seconds before that. */ busy: Map<number, { last: number; before: number }> }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
 
 /** Turns a stream into a run, a few events at a time. `run()` can be asked for at any moment. */
@@ -39,6 +40,9 @@ export class RunBuilder {
   private attempts = new Map<number, Attempt>();
   private drops = new Map<string, { stack: Drop; left: number }>();
   private awards = 0;
+  /** What everybody has on them right now, by who has it, then by who it's from and the ability. It goes on between the fights. */
+  private auras = new Map<string, Map<string, Aura>>();
+  private up = 0;
   private last = 0;
   private count = 0;
   private readonly from: { realm: string; project: string };
@@ -88,7 +92,7 @@ export class RunBuilder {
         r.players[i] = { cls: CLASS[e.class], ...(e.role ? { role: ROLE[e.role] } : {}), ...(name ? { name } : {}), ...(company ? { guild: company } : {}) };
         break;
       }
-      case "leave": this.people[player(e.id)].gone = true; break;
+      case "leave": this.people[player(e.id)].gone = true; this.clear(e.id, t); break;
       case "unit": if (this.slot.has(e.id)) bad(`${e.id} is already a player.`); if (this.units.size > LIMITS.named) bad("Too many units."); this.units.set(e.id, { name: e.name, boss: !!e.boss }); break;
       case "ability": if (this.abilities.size > LIMITS.named) bad("Too many abilities."); this.abilities.set(e.id, e.name); break;
       case "pull": {
@@ -98,7 +102,9 @@ export class RunBuilder {
         const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
         r.attempts.push(a);
         this.attempts.set(e.fight, a);
-        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape(), busy: new Map() });
+        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape(), bands: new Bands(), dispels: new Map(), busy: new Map() });
+        // Whatever somebody has before the pull is there from its first moment.
+        for (const [id, mine] of this.auras) if (this.slot.has(id) || e.units.includes(id)) for (const x of mine.values()) this.fights.get(e.fight)!.bands.on(x, 0);
         break;
       }
       case "over": {
@@ -161,6 +167,32 @@ export class RunBuilder {
         if (s) s.n++; else f.stops.set(k, { player, ability, of, n: 1 });
         break;
       }
+      case "buff": {
+        known(e.from); known(e.to);
+        const ability = what(e.ability), slot = this.slot.get(e.to), unit = this.units.get(e.to), k = `${e.from ?? ""}|${e.ability}`;
+        if (slot === undefined && !unit!.boss) break;
+        let mine = this.auras.get(e.to);
+        if (!mine) this.auras.set(e.to, (mine = new Map()));
+        const had = mine.get(k);
+        if (had) { had.stacks = e.stacks ?? 1; for (const f of this.seeing(e.to)) f.bands.more(had); break; }
+        // Nobody should lose a whole run over this. It only says that something is missing.
+        if (this.up >= LIMITS.auras) { r.missing = true; break; }
+        this.up++;
+        const x = aura(ability, !!e.harmful, e.stacks ?? 1, { player: slot, to: unit?.name, giver: this.slot.get(e.from), crowd: r.crowd });
+        mine.set(k, x);
+        for (const f of this.seeing(e.to)) f.bands.on(x, t - f.a.start);
+        break;
+      }
+      case "buff_end": {
+        known(e.from); known(e.to); known(e.by);
+        const ability = what(e.ability), k = e.ability === undefined ? undefined : `${e.from ?? ""}|${e.ability}`, had = k === undefined ? undefined : this.auras.get(e.to)?.get(k), by = this.slot.get(e.by);
+        if (k !== undefined && e.why === "dispelled" && by !== undefined) {
+          const ally = this.slot.get(e.to), of = ally === undefined ? this.units.get(e.to)!.name : undefined, f = this.fight(e.to, e.by), d = `${by}|${ally ?? of}|${ability}`, x = f?.dispels.get(d);
+          if (x) x.n++; else f?.dispels.set(d, { player: by, ability, ...(had?.harmful ? { harmful: true as const } : {}), ...(ally === undefined ? { to: of } : { ally }), n: 1 });
+        }
+        this.clear(e.to, t, k);
+        break;
+      }
       case "health": {
         for (const [id, h] of Object.entries(e.of as Record<string, number>)) {
           known(id);
@@ -215,7 +247,7 @@ export class RunBuilder {
     const r = this.r, full = (l: number[]) => r.players.map((_, i) => l[i] ?? 0), open = new Map([...this.fights.values()].map((f) => [f.a, f]));
     return { ...r, ...(this.over ? {} : { live: true }), players: r.players.map((p) => ({ ...p })), deaths: [...r.deaths], health: [...r.health], attempts: r.attempts.map((a) => {
       const f = open.get(a);
-      return { ...a, ...(a.loot ? { loot: a.loot.map((d) => ({ ...d, awards: [...d.awards] })) } : {}), damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, active: this.active(f, r.length), detail: detail(f) } : {}) };
+      return { ...a, ...(a.loot ? { loot: a.loot.map((d) => ({ ...d, awards: [...d.awards] })) } : {}), damage: full(a.damage), healing: full(a.healing), taken: full(a.taken), boss_health: [...a.boss_health], ...(f ? { length: r.length - a.start, active: this.active(f, r.length), detail: this.detail(f, r.length - a.start) } : {}) };
     }) };
   }
   /** Who's who for the server that sent this. Never part of a page. */
@@ -227,7 +259,8 @@ export class RunBuilder {
     const a = this.r?.attempts[attempt], f = [...this.fights.values()].find((x) => x.a === a);
     return f ? this.draw(f, this.r!.length - f.a.start) : a && this.past.get(a);
   }
-  private draw(f: Fight, length: number): Curves { const full = (l: number[]) => this.r!.players.map((_, i) => l[i] ?? 0); return f.tape.curves(f.a.start, length, cast(this.r!, { damage: full(f.a.damage), healing: full(f.a.healing) })); }
+  private draw(f: Fight, length: number): Curves { const full = (l: number[]) => this.r!.players.map((_, i) => l[i] ?? 0); return f.tape.curves(f.a.start, length, cast(this.r!, { damage: full(f.a.damage), healing: full(f.a.healing) }), this.buffs ? f.bands : undefined); }
+  private get buffs(): boolean { return this.r!.sends.includes("buff"); }
   guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
   private drop(a: Attempt): void {
     const r = this.r!, i = r.attempts.indexOf(a);
@@ -241,13 +274,27 @@ export class RunBuilder {
     for (const f of this.fights.values()) { if (ids.some((i) => i !== undefined && f.units.has(i))) return f; open = f; }
     return open;
   }
+  /** The open fights this player or boss is in. */
+  private seeing(id: string): Fight[] { return [...this.fights.values()].filter((f) => this.slot.has(id) || f.units.has(id)); }
+  /** Takes one buff off somebody, or all of them. */
+  private clear(id: string, t: number, key?: string): void {
+    const mine = this.auras.get(id), fights = mine && this.seeing(id);
+    if (!mine) return;
+    for (const k of key === undefined ? [...mine.keys()] : [key]) {
+      const x = mine.get(k);
+      if (!x) continue;
+      mine.delete(k); this.up--;
+      for (const f of fights!) f.bands.off(x, t - f.a.start);
+    }
+  }
   private sample(t: number): void {
     const here = this.people.filter((p) => !p.gone && p.hp !== undefined);
     if (!here.length) return;
     const h = here.reduce((n, p) => n + p.hp!, 0) / here.length, l = this.r!.health;
     if (l.length && l[l.length - 1].t === t) l[l.length - 1].h = h; else l.push({ t, h });
   }
-  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, active: this.active(f, t), detail: detail(f) }); this.past.set(f.a, this.draw(f, t - f.a.start)); }
+  private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, active: this.active(f, t), detail: this.detail(f, t - f.a.start) }); this.past.set(f.a, this.draw(f, t - f.a.start)); }
+  private detail(f: Fight, length: number): Detail { return { ...detail(f), ...(this.buffs ? { ...f.bands.sums(length), dispels: [...f.dispels.values()].map((x) => ({ ...x })).sort((a, b) => b.n - a.n) } : {}) }; }
   private active(f: Fight, t: number): number[] { return this.r!.players.map((_, i) => { const b = f.busy.get(i); return b ? Math.round((b.before + Math.min(BUSY, t - b.last)) * 10) / 10 : 0; }); }
   private did(f: Fight, player: number, ability: string, heal: boolean): Use {
     const k = `${player}|${heal}|${ability}`; let u = f.did.get(k);
@@ -268,6 +315,7 @@ export class RunBuilder {
   }
 }
 const tally = (x: Use | Blow, e: Event) => { x.n++; x.total += e.n; x.most = Math.max(x.most, e.n); if (e.crit) x.crits++; if (e.multi) x.multis!++; };
+/** Without the buffs. */
 const detail = (f: Fight): Detail => ({ to: [...f.to.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total), stops: [...f.stops.values()].map((x) => ({ ...x })).sort((a, b) => b.n - a.n), did: [...f.did.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total), took: [...f.took.values()].map((x) => ({ ...x })).sort((a, b) => b.total - a.total) });
 /** Without the ability lists, which only the tables need. */
 export const bare = (r: Run): Run => ({ ...r, attempts: r.attempts.map(({ detail: _, ...a }) => a) });

@@ -127,7 +127,10 @@ export function makeApp(c: Config, db: Store, live: Live) {
     const asked: Ask = { ...(d ? { from: Math.max(0, d.t - 10), until: d.t, to: d.player } : { from: (a?.start ?? 0) + (since ?? 0), until: a ? a.start + (till ?? a.length) : r.length, player, kind, ability }), at: text(q.at) };
     const query = new URLSearchParams(Object.entries(d ? { death: death! + 1 } : { attempt: attempt === undefined ? undefined : attempt + 1, from: since, to: till, player: player === undefined ? undefined : player + 1, kind, ability }).flatMap(([k, x]) => (x === undefined ? [] : [[k, String(x)]]))).toString();
     const words = (await db.hasRecording(s.id)) ? await live.words(s) : null;
-    return { run: s, asked, attempt, death, stretch: since === undefined ? undefined : [since, till!], query, found: words ? await events(db, s.id, r, words, asked) : undefined };
+    const found = words ? await events(db, s.id, r, words, asked) : undefined;
+    // A dead player's buffs end in the same moment. This list ends with the death.
+    if (d && found) found.lines.splice(found.lines.findLastIndex((l) => l.kind === "death") + 1 || found.lines.length);
+    return { run: s, asked, attempt, death, stretch: since === undefined ? undefined : [since, till!], query, found };
   }, (res, x) => pages.eventsPage(view(res), x), (x) => api.events(x));
 
   // All of it in one file, sent as it's read, so a long fight of two hundred never sits in memory.

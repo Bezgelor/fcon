@@ -1,4 +1,4 @@
-{"t":0,"e":"run","place":{"world":382,"name":"Stormtalon's Lair"},"started":"2026-12-30T20:12:11Z","version":"0.4.1","difficulty":"normal","sends":["hit","heal","miss","interrupt","health","phase","loot"]}
+{"t":0,"e":"run","place":{"world":382,"name":"Stormtalon's Lair"},"started":"2026-12-30T20:12:11Z","version":"0.4.1","difficulty":"normal","sends":["hit","heal","miss","interrupt","buff","health","phase","loot"]}
 {"t":0,"e":"guild","id":"g1","who":"v8Tn40sLwQ2e","name":"Sample Guild"}
 {"t":0,"e":"player","id":"p1","class":"warrior","role":"tank","level":20,"leader":true,"who":"k3Jx92mQp0Za","name":"Sample Tank","guild":"g1"}
 {"t":0,"e":"player","id":"p2","class":"medic","role":"healer","level":20}
@@ -7,6 +7,9 @@
 {"t":60000,"e":"ability","id":101,"name":"Slam"}
 {"t":60000,"e":"ability","id":102,"name":"Mend"}
 {"t":60000,"e":"ability","id":103,"name":"Tornado"}
+{"t":60000,"e":"ability","id":104,"name":"Sample Ward"}
+{"t":60000,"e":"ability","id":105,"name":"Sample Chill"}
+{"t":60000,"e":"buff","to":"p1","from":"p2","ability":104,"ms":12000}
 {"t":60000,"e":"pull","fight":1,"name":"Aethros","units":["u9"]}
 {"t":60450,"e":"hit","from":"p1","to":"u9","ability":101,"n":912,"shield":120,"type":"physical","crit":true}
 {"t":61200,"e":"hit","from":"u9","to":"p1","ability":103,"n":640,"absorbed":75,"type":"magic"}
@@ -14,10 +17,14 @@
 {"t":62300,"e":"miss","from":"u9","to":"p2","ability":103,"why":"deflect"}
 {"t":63000,"e":"interrupt","from":"p1","to":"u9","ability":103}
 {"t":63000,"e":"health","of":{"p1":97,"p2":100,"u9":88}}
+{"t":64000,"e":"buff","to":"p1","from":"u9","ability":105,"stacks":2,"ms":20000,"harmful":true}
+{"t":66500,"e":"buff_end","to":"p1","from":"u9","ability":105,"why":"dispelled","by":"p2"}
+{"t":70000,"e":"buff","to":"p1","from":"p2","ability":104,"ms":12000}
 {"t":71000,"e":"hit","from":"u9","to":"p2","ability":103,"n":2100,"over":310,"type":"magic"}
 {"t":71000,"e":"death","id":"p2","by":"u9","ability":103}
 {"t":78000,"e":"hit","from":"u9","to":"p1","ability":103,"n":3900,"over":90,"type":"magic"}
 {"t":78000,"e":"death","id":"p1","by":"u9","ability":103}
+{"t":78000,"e":"buff_end","to":"p1"}
 {"t":78400,"e":"over","fight":1,"result":"wiped","left":41}
 {"t":93000,"e":"beat"}
 {"t":99000,"e":"alive","id":"p1"}

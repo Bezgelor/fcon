@@ -23,7 +23,7 @@ test("the example run follows the protocol", () => {
   assert.equal(fights.size, 0);
 });
 test("the document, the schema, and the example know the same kinds and fields", () => {
-  const text = file("README.md"), rows = new Map([...text.matchAll(/^\| `([a-z]+)` \| ([^|]*)/gm)].map((m) => [m[1], m[2]]));
+  const text = file("README.md"), rows = new Map([...text.matchAll(/^\| `([a-z_]+)` \| ([^|]*)/gm)].map((m) => [m[1], m[2]]));
   const kinds = schema.allOf.map((r: any) => r.if.properties.e.const) as string[];
   assert.deepEqual([...rows.keys()].sort(), [...kinds].sort());
   for (const k of kinds) for (const f of Object.keys(schema.$defs[k].properties)) if (f !== "t" && f !== "e") assert.ok(rows.get(k)!.includes("`" + f + "`"), `${k}.${f} is documented`);

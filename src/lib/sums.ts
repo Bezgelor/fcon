@@ -35,6 +35,8 @@ export function upTo(r: Run, which: Which, boss: string | undefined, n: number, 
   }
   return out.attempts ? out : undefined;
 }
+/** How much of the time a buff was on, from 0 to 1. */
+export const shareOn = (h: { time: number }, length: number): number => Math.min(1, h.time / Math.max(0.1, length));
 export const single = (r: Run, at: number): Sum => add(r, [at]);
 
 function add(r: Run, at: number[]): Sum {
@@ -46,16 +48,17 @@ function add(r: Run, at: number[]): Sum {
     ...(details.length ? { detail: {
       did: merge(details.flatMap((d) => d.did), (u) => `${u.player}|${u.heal}|${u.ability}`), took: merge(details.flatMap((d) => d.took), (b) => `${b.player}|${b.by}|${b.ability}`),
       stops: merge(details.flatMap((d) => d.stops ?? []), (s) => `${s.player}|${s.of}|${s.ability}`), ...(details.some((d) => d.to) ? { to: merge(details.flatMap((d) => d.to ?? []), (x) => `${x.player}|${x.heal}|${x.ally ?? x.to}`) } : {}),
+      ...(details.some((d) => d.held) ? { held: merge(details.flatMap((d) => d.held ?? []), (x) => `${x.player ?? x.to}|${x.harmful}|${x.ability}`), gave: merge(details.flatMap((d) => d.gave ?? []), (x) => `${x.player}|${x.ally ?? x.to}|${x.harmful}|${x.ability}`), dispels: merge(details.flatMap((d) => d.dispels ?? []), (x) => `${x.player}|${x.ally ?? x.to}|${x.ability}`) } : {}),
     } } : {}),
   };
 }
 /** Adds up the rows with the same key, the biggest first. Everything that's counted is added, and of `most` the highest stays. */
-function merge<T extends { player: number; n: number; total?: number }>(rows: T[], key: (x: T) => string): T[] {
+function merge<T extends { player?: number; n: number; total?: number; time?: number }>(rows: T[], key: (x: T) => string): T[] {
   const all = new Map<string, Record<string, unknown>>();
   for (const x of rows) {
     const k = key(x), had = all.get(k);
     if (!had) { all.set(k, { ...x }); continue; }
     for (const [f, n] of Object.entries(x)) if (typeof n === "number" && f !== "player" && f !== "ally") had[f] = f === "most" ? Math.max(had[f] as number, n) : ((had[f] as number | undefined) ?? 0) + n;
   }
-  return ([...all.values()] as unknown as T[]).sort((a, b) => (b.total ?? b.n) - (a.total ?? a.n));
+  return ([...all.values()] as unknown as T[]).sort((a, b) => (b.total ?? b.time ?? b.n) - (a.total ?? a.time ?? a.n));
 }

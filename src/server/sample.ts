@@ -12,6 +12,12 @@ const DOES: Record<string, [name: string, share: number][]> = {
   esper: [["Telekinetic Strike", 4], ["Mind Burst", 5], ["Haunt", 1]], engineer: [["Pulse Blast", 4], ["Bio Shell", 3], ["Electrocute", 3]],
 };
 const HEALS: Record<string, string[]> = { medic: ["Emission", "Crisis Wave", "Dual Shock"], warrior: ["Bolstering Strike"], spellslinger: ["Runes of Protection"], esper: ["Mending Banner"], stalker: ["Nano Virus"], engineer: ["Recursive Matrix"] };
+/** What each class keeps up: on itself, on the tank, on everyone, or on the boss. Seconds from one to the next, and how long it lasts. One without times is always on. */
+const KEEPS: Record<string, [name: string, on: "self" | "tank" | "all" | "boss", every?: number, lasts?: number, stacks?: number][]> = {
+  warrior: [["Bolstering Strike", "self", 9, 8], ["Power Link", "all", 42, 10]], medic: [["Empowering Probes", "all", 30, 10], ["Protection Probes", "tank", 14, 10], ["Devastator Probes", "boss", 20, 12]],
+  spellslinger: [["Spell Surge", "self", 11, 5], ["Void Pact", "all", 45, 12], ["Ignite", "boss", 9, 9]], stalker: [["Nano Skin", "self"], ["Ruin", "boss", 11, 9, 3]],
+  esper: [["Fixation", "self", 24, 8], ["Bolster", "tank", 16, 12], ["Haunt", "boss", 10, 9]], engineer: [["Mode: Provoke", "self"], ["Volatile Injection", "self", 20, 7], ["Electrocute", "boss", 13, 8]],
+};
 /** Bosses that call for help, so some of the damage goes elsewhere. */
 const ADDS: Record<string, string> = { Stormtalon: "Storm Wisp" };
 const id = (s: string) => "sample-" + s.toLowerCase().replaceAll(" ", "-");
@@ -21,13 +27,43 @@ export function stream(m: Made, started: number): Event[] {
   const say = (t: number, e: string, rest: object = {}) => later.push({ t: Math.round(t * 1000), e, ...rest }), p = (s: number) => `p${s + 1}`;
   const ab = (name: string) => { if (!abilities.has(name)) { abilities.set(name, 1000 + abilities.size); first.push({ t: 0, e: "ability", id: 1000 + abilities.size - 1, name }); } return abilities.get(name)!; };
   const pick = (l: [string, number][]) => { let n = r() * l.reduce((a, x) => a + x[1], 0); return (l.find((x) => (n -= x[1]) < 0) ?? l[0])[0]; };
-  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "interrupt", "health", "loot"] });
+  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "interrupt", "buff", "health", "loot"] });
   if (m.guild) first.push({ t: 0, e: "guild", id: "g1", who: "sample-paper-tigers", name: "Paper Tigers" });
   m.group.forEach(([cls, role,,, name], i) => first.push({ t: 0, e: "player", id: p(i), class: cls, role, ...(i ? {} : { leader: true }), ...(name ? { who: id(name), name, ...(m.guild ? { guild: "g1" } : {}) } : {}) }));
   if (m.public) first.push({ t: 0, e: "public", on: true });
   bosses.forEach((name, i) => first.push({ t: 0, e: "unit", id: `u${i + 1}`, name, boss: true }));
   const help = bosses.filter((b) => ADDS[b]); help.forEach((b, i) => first.push({ t: 0, e: "unit", id: `a${i + 1}`, name: ADDS[b] }));
   const deadAt: [t: number, slot: number][] = [];
+  // Buffs have their own dice, so everything else stays as it was.
+  const q = rng(m.seed + 7000), always = (s: number, t: number) => { for (const [name, on, every] of KEEPS[m.group[s][0]]) if (!every && on === "self" && t < m.length) say(t, "buff", { to: p(s), from: p(s), ability: ab(name) }); };
+  all.forEach((s) => always(s, 0));
+  const buffs = (f: Fight, unit: string, own: string[]) => {
+    const end = f.at + f.for, died = (s: number) => f.at + (f.dead.find((d) => d[1] === s)?.[0] ?? Infinity), still = end;
+    /** Each time it lands, until somebody isn't there anymore. It ends by itself when the next one comes too late. */
+    const keep = (times: number[], from: string, to: string, until: number, ability: number, lasts: number, more: object, stacks = 1) => times.forEach((t, i) => {
+      if (t >= until) return;
+      const next = times[i + 1] ?? Infinity, off = t + lasts;
+      say(t, "buff", { to, from, ability, ...(stacks > 1 ? { stacks: Math.min(stacks, i + 1) } : {}), ms: lasts * 1000, ...more });
+      if (off < until && (off < next || next >= until) && off < m.length) say(off, "buff_end", { to, from, ability, why: "expired" });
+    });
+    for (const s of all) for (const [name, on, every, lasts, stacks] of KEEPS[m.group[s][0]]) {
+      if (!every || (on === "tank" && m.group[s][1] !== "healer")) continue;
+      const times: number[] = [];
+      for (let t = f.at + 1 + q() * Math.min(8, every); t < Math.min(end, died(s)); t += every * (0.85 + q() * 0.4)) times.push(t);
+      const to = on === "boss" ? [] : on === "self" ? [s] : on === "tank" ? [0] : m.crowd ? [s] : all;
+      for (const o of to) keep(times, p(s), p(o), died(o), ab(name), lasts!, {}, stacks);
+      if (on === "boss") keep(times, p(s), unit, still, ab(name), lasts!, { harmful: true }, stacks);
+    }
+    // What the boss leaves on somebody, until it's over or a healer takes it off.
+    const healer = all.find((s) => m.group[s][1] === "healer");
+    for (let t = f.at + 9; t < end - 1 && own.length; t += 11 + q() * 8) {
+      const up = all.filter((s) => died(s) > t), s = up[Math.floor(q() * up.length)], ability = ab(own[Math.floor(q() * own.length)]), helped = healer !== undefined && q() < 0.65, off = t + (helped ? 1.5 + q() * 4 : 9);
+      if (s === undefined) break;
+      say(t, "buff", { to: p(s), from: unit, ability, ms: 9000, harmful: true });
+      if (off < Math.min(died(s), m.length)) say(off, "buff_end", { to: p(s), from: unit, ability, ...(helped && died(healer) > off ? { why: "dispelled", by: p(healer) } : { why: "expired" }) });
+    }
+    for (let t = f.at + 17.1, i = 1; t < end; t += 24, i++) { const s = all[(i * 2) % all.length]; if (died(s) > t) keep([t], p(s), unit, end, ab("Moment of Opportunity"), 6, { harmful: true }); }
+  };
   m.fights.forEach((f, n) => {
     const unit = `u${bosses.indexOf(f.boss) + 1}`, add = ADDS[f.boss] && `a${help.indexOf(f.boss) + 1}`, end = f.at + f.for, alive = (s: number, t: number) => !f.dead.some((d) => d[1] === s && f.at + d[0] <= t), mine = f.hp * (1 - f.left / 100), own = [...new Set(f.dead.map((d) => d[2]))];
     say(f.at, "pull", { fight: n + 1, name: f.boss, units: [unit] });
@@ -51,12 +87,14 @@ export function stream(m: Made, started: number): Event[] {
       else say(t, "hit", { from: unit, to: p(s), ability: ab(what), n: Math.round(((mine * 1.1) / f.for) * (0.7 + r() * 0.6) + 50), shield: Math.round(r() * 300) });
     }
     for (let t = f.at + 17, i = 1; t < end; t += 24, i++) { const s = all[(i * 2) % all.length]; if (alive(s, t)) say(t, "interrupt", { from: p(s), to: unit, ability: ab(own[i % Math.max(1, own.length)] ?? "Strike") }); }
-    for (const [after, s, name] of f.dead) { const t = f.at + after; say(t - 0.01, "hit", { from: unit, to: p(s), ability: ab(name), n: Math.round(3000 + r() * 6000), over: Math.round(r() * 900) }); say(t, "death", { id: p(s), by: unit, ability: ab(name) }); deadAt.push([t, s]); }
+    buffs(f, unit, own);
+    for (const [after, s, name] of f.dead) { const t = f.at + after; say(t - 0.01, "hit", { from: unit, to: p(s), ability: ab(name), n: Math.round(3000 + r() * 6000), over: Math.round(r() * 900) }); say(t, "death", { id: p(s), by: unit, ability: ab(name) }); say(t, "buff_end", { to: p(s) }); deadAt.push([t, s]); }
+    say(end, "buff_end", { to: unit });
     say(end, "over", { fight: n + 1, result: f.left ? "wiped" : "won", left: f.left });
     if (!f.left) say(end, "loot", { fight: n + 1, boss: unit, drop: `d${n + 1}`, item: 900001 + n, name: ["Comet Boots", "Orbit Ring", "Starfall Gloves"][n % 3], count: 1, to: p(n % m.group.length) });
-    for (const [, s] of f.dead) say(end + 9, "alive", { id: p(s) });
+    for (const [, s] of f.dead) { say(end + 9, "alive", { id: p(s) }); always(s, end + 11); }
   });
-  for (const [t, s] of m.falls ?? []) { say(t, "hit", { to: p(s), n: Math.round(8000 + r() * 4000), fall: true }); say(t, "death", { id: p(s), fall: true }); deadAt.push([t, s]); say(t + 20, "alive", { id: p(s) }); }
+  for (const [t, s] of m.falls ?? []) { say(t, "hit", { to: p(s), n: Math.round(8000 + r() * 4000), fall: true }); say(t, "death", { id: p(s), fall: true }); say(t, "buff_end", { to: p(s) }); deadAt.push([t, s]); say(t + 20, "alive", { id: p(s) }); always(s, t + 22); }
   let v = 97;
   for (let t = 0; t <= m.length; t += 2) {
     const f = m.fights.find((x) => t >= x.at && t < x.at + x.for), down = (s: number) => deadAt.some(([d, q]) => { const g = m.fights.find((x) => d >= x.at && d <= x.at + x.for); return q === s && d <= t && t < (g ? g.at + g.for + 9 : d + 20); });

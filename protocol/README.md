@@ -138,6 +138,8 @@ Introduce a player, guild, unit, or ability before you use it.
 | `heal` | `to`, `n`, and optionally `from`, `ability`, `over`, `shield`, `crit`, `periodic`, `multi` |
 | `miss` | `to`, `why` (`deflect` or `immune`), and optionally `from`, `ability` |
 | `interrupt` | `from`, `to`, and optionally `ability` (the one that was interrupted) |
+| `buff` | `to`, `ability`, and optionally `from`, `stacks`, `ms`, `harmful` |
+| `buff_end` | `to`, and optionally `ability`, `from`, `why`, `by` |
 | `health` | `of`: percent for each id, like `{"p1": 82, "u9": 41}`. At most once a second |
 | `phase` | `fight`, `name` |
 | `loot` | `fight`, `boss`, `drop`, `item`, `count`, and optionally `name` and `to` |
@@ -154,6 +156,25 @@ Introduce a player, guild, unit, or ability before you use it.
 - Leave out `from` when you don't know it. Leave out numbers that are zero and flags that are false.
 - `type` is `physical`, `tech`, or `magic`.
 - A fall is a `hit` without `from` and with `"fall": true`, and a deadly one is a `death` with `"fall": true`.
+
+### Buffs and debuffs (optional)
+
+Include `buff` in `sends` if the server records them. Send them for players and bosses. Leave out what the game keeps for itself, like cooldown
+markers and passive effects that no client shows.
+
+- `buff` says how a buff is **now**. Send it when it lands, when it's renewed, and when its stacks change. Everything in it replaces what the last one said.
+- `ms` is how long it lasts from now. Leave it out for one that stays until it's taken off. It's only the plan: the buff is on until its `buff_end`.
+- `stacks` is left out for one. `harmful` marks a debuff.
+- A buff is the same one when `to`, `from`, and `ability` are. Two players' copies of one debuff are two.
+- `buff_end` names it the same way. `why` is `expired`, `dispelled`, `consumed`, or `death`, if you know. Clients take other words as well. `by` is who dispelled it.
+- **A `buff_end` without an `ability` ends all buffs on `to`,** for example when a boss dies. A `leave` does so too.
+- Right after the `run` event and its players, say which buffs they have already.
+- If you had to throw some away, say after the `gap` how things are now. A client keeps a buff until it hears of its end.
+
+```json
+{"t":8200,"e":"buff","to":"u3","from":"p2","ability":45678,"stacks":2,"ms":8000,"harmful":true}
+{"t":16200,"e":"buff_end","to":"u3","from":"p2","ability":45678,"why":"expired"}
+```
 
 ### Boss loot (optional)
 

@@ -86,7 +86,7 @@ summary{cursor:pointer}.exact{margin-top:22px}.exact summary{display:inline-bloc
 .op.rk{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 8rem}
 .nums td>small{display:block;color:var(--dim);font-size:15px;white-space:normal}.nums td>b{font-weight:600}
 .ask{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end}.ask label{display:grid;gap:3px;color:var(--dim);font-size:15px;min-width:0}.ask select{font:inherit;font-size:17px;color:var(--ink);background:var(--map);border:1px solid var(--rule);padding:8px 10px;max-width:17rem}
-.ev th:nth-child(-n+4),.ev td:nth-child(-n+4),.ev th:nth-child(6),.ev td:nth-child(6){text-align:left!important}.ev td:nth-child(6){color:var(--dim)}.k-healing{color:var(--good);font-weight:600}.k-taken{color:var(--foet);font-weight:600}.k-death{color:var(--foet);font-weight:700}
+.ev th:nth-child(-n+4),.ev td:nth-child(-n+4),.ev th:nth-child(6),.ev td:nth-child(6){text-align:left!important}.ev td:nth-child(6){color:var(--dim)}.k-healing{color:var(--good);font-weight:600}.k-taken{color:var(--foet);font-weight:600}.k-dispel{color:var(--good);font-weight:600}.k-death{color:var(--foet);font-weight:700}
 
 /* a fight, blow by blow */
 .sign{display:inline-block!important;vertical-align:-3px;flex:none}.fighting .cover{display:none}.sheet .cover{position:relative}.tag a{margin-left:10px}
@@ -130,6 +130,7 @@ summary{cursor:pointer}.exact{margin-top:22px}.exact summary{display:inline-bloc
 .ov-says{min-height:32px;color:var(--dim)}.ov-says b{color:var(--ink);font-weight:600;margin-right:6px}.ov .ov-says button{text-decoration:underline;color:var(--ink);margin-left:8px}
 .ov-rows{position:relative}.ov-row{display:grid;grid-template-columns:minmax(0,11.5rem) minmax(0,1fr) 6.2rem;gap:0 16px;align-items:center;border-top:1px solid var(--rule)}.ov-axis{border-top:0}
 .ov-name,.ov-n{position:relative;z-index:1}.ov-name{text-align:left;line-height:1.2;min-width:0;display:block}.ov-name:has(.sign){padding-left:24px!important}.ov-name .sign{position:absolute;left:0;top:1px}.ov-name b{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ov-name small,.ov-n small{display:block;color:var(--dim);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}button.ov-name b{text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:3px}button.ov-name:hover b{text-decoration-color:var(--ink)}
+.nums .note.tight{padding:14px 0 26px}.ov-bar{padding:3px 0}.ov-head{font-size:18px;padding:16px 0 5px}.ov .ov-rows+button{border:1px solid var(--rule);background:var(--map);padding:6px 14px;font-weight:600;margin-top:10px}
 .ov-plot{position:relative;min-width:0;touch-action:pan-y;user-select:none}.ov-plot[data-row]{cursor:crosshair}.ov-n{text-align:right;line-height:1.2;font-weight:600}.ov-n small{font-weight:400}
 .ov-shade{position:absolute;top:0;bottom:30px;background:var(--bg);opacity:.72;pointer-events:none}.ov-shade:nth-last-of-type(2){border-right:3px solid var(--pen)}.ov-shade:last-of-type{border-left:3px solid var(--pen)}.ov-shade[hidden]{display:none}
 .ov input{position:absolute;left:-8px;top:-9px;width:calc(100% + 16px);height:18px;margin:0;background:none;appearance:none;pointer-events:none}.ov input::-webkit-slider-runnable-track{background:none}.ov input::-moz-range-track{background:none}

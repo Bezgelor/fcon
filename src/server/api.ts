@@ -3,8 +3,8 @@ import { sum, type Curves, type Over } from "../lib/curves.ts";
 import { parts } from "../lib/fight.ts";
 import { ahead } from "../lib/marks.ts";
 import { attendance, bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
-import { single, together, WHICH, type Sum } from "../lib/sums.ts";
-import { GROUND, UNKNOWN, type Player, type Run } from "../lib/types.ts";
+import { shareOn, single, together, WHICH, type Sum } from "../lib/sums.ts";
+import { GROUND, UNKNOWN, type Held, type Player, type Run } from "../lib/types.ts";
 import { clock, compareTables, groupSize, labels, outcome, plural, verdict, whole, type Row as Numbers } from "../lib/words.ts";
 import type { Listed, Placed } from "./db.ts";
 import type { Line } from "./events.ts";
@@ -46,12 +46,15 @@ export class Api {
     return { ...(hits ? { damage: x.damage[i], damage_per_second: per(x.damage[i], x.length) } : {}), ...(heals ? { healing: x.healing[i], healing_per_second: per(x.healing[i], x.length) } : {}), ...(hits ? { damage_taken: x.taken[i] } : {}), ...(x.active ? { active_seconds: round(x.active[i], 10), active_percent: round((100 * Math.min(x.active[i], x.length)) / Math.max(1, x.length), 10) } : {}), deaths: x.deaths[i] };
   }
   private detail(r: Run, x: Sum, of: Row = {}): Partial<Record<List, Row[]>> {
-    const who = this.who(r), d = x.detail;
+    const who = this.who(r), d = x.detail, on = (h: Held): Row => ({ seconds_on: round(h.time), percent_on: round(100 * shareOn(h, x.length), 10), times: h.n, most_stacks: h.most });
     return {
       abilities: (d?.did ?? []).map((u) => ({ ...of, ...who(u.player), ability: u.ability, does: u.heal ? "healing" : "damage", total: u.total, uses: u.n, critical: u.crits, multi_hits: u.multis, biggest: u.most, too_much: u.over, missed: u.missed })),
       hits_taken: (d?.took ?? []).map((b) => ({ ...of, ...who(b.player), ability: b.ability, from: b.by, total: b.total, hits: b.n, critical: b.crits, multi_hits: b.multis, biggest: b.most, shielded: b.stopped, missed: b.missed })),
       targets: (d?.to ?? []).map((t) => ({ ...of, ...who(t.player), does: t.heal ? "healing" : "damage", to: t.ally === undefined ? t.to : who(t.ally).name, on_boss: yes(t.boss), total: t.total, hits: t.n, too_much: t.over, shielded: t.heal ? undefined : t.stopped })),
       interrupts: (d?.stops ?? []).map((y) => ({ ...of, ...who(y.player), ability: y.ability, from: y.of, times: y.n })),
+      buffs: (d?.held ?? []).map((h) => ({ ...of, ...(h.player === undefined ? {} : who(h.player)), on_boss: yes(h.player === undefined), ability: h.ability, harmful: yes(h.harmful), ...on(h) })),
+      buffs_given: (d?.gave ?? []).map((h) => ({ ...of, ...who(h.player), ability: h.ability, harmful: yes(h.harmful), to: h.ally === undefined ? h.to : who(h.ally).name, on_boss: yes(h.ally === undefined), ...on(h) })),
+      dispels: (d?.dispels ?? []).map((y) => ({ ...of, ...who(y.player), ability: y.ability, harmful: yes(y.harmful), to: y.ally === undefined ? y.to : who(y.ally).name, times: y.n })),
     };
   }
   private deaths(r: Run, address?: string, only?: number): Row[] {
@@ -67,7 +70,7 @@ export class Api {
       players: this.players(r, all),
       attempts: r.attempts.map((a, i) => ({ attempt: i + 1, boss: a.boss, try: a.no, result: a.won ? "defeated" : a.going ? "fighting" : a.reset ? "reset" : "failed", boss_left_percent: a.left ?? undefined, start_seconds: round(a.start), length_seconds: round(a.length), deaths: sum(sums[i].deaths), ...(api ? { graphs: `${api}/graphs/${i + 1}`, events: `${api}/events?attempt=${i + 1}` } : {}) })),
       attempt_players: sums.flatMap((x, i) => r.players.map((_, p) => ({ attempt: i + 1, boss: r.attempts[i].boss, ...who(p), ...this.did(r, x, p) }))),
-      abilities: join("abilities"), hits_taken: join("hits_taken"), targets: join("targets"), interrupts: join("interrupts"),
+      abilities: join("abilities"), hits_taken: join("hits_taken"), targets: join("targets"), interrupts: join("interrupts"), buffs: join("buffs"), buffs_given: join("buffs_given"), dispels: join("dispels"),
       deaths: this.deaths(r, address),
       loot: r.attempts.flatMap((a, i) => (a.loot ?? []).flatMap((d): Row[] => { const drop = { attempt: i + 1, boss: d.boss, at_seconds: round(d.t), item: d.item, item_name: d.name, count: d.count }, left = d.count - sum(d.awards.map((w) => w.count)); return [...d.awards.map((w) => ({ ...drop, ...who(w.player), received: w.count })), ...(left ? [drop] : [])]; })),
       health: r.health.map((h) => ({ at_seconds: round(h.t), health_percent: round(h.h) })), boss_health: this.bossHealth(r),
@@ -87,10 +90,11 @@ export class Api {
     return { summary: `${a.boss}, attempt ${a.no}: ${outcome(a)}, ${clock(a.length)}, in steps of ${x.step} ${plural(x.step, "second")}.${x.players.length < r.players.length ? " Only the eight with the most damage and four more with the most healing are in it." : ""}`, facts: { ...this.facts(s), attempt: n + 1, boss: a.boss, start_seconds: round(x.start), length_seconds: round(x.length), step_seconds: x.step }, lists: {
       steps: x.everyone.damage.flatMap((_, i) => x.players.map((p) => ({ attempt_seconds: when(i), ...who(p.player), damage: p.damage[i], healing: p.healing[i], damage_taken: p.taken[i] }))),
       ability_steps: x.abilities.flatMap((c) => c.n.flatMap((n, i) => (n ? [{ attempt_seconds: when(c.from + i), ...who(c.player), ability: c.ability, does: DOES[c.kind], from: c.by, amount: n }] : []))),
+      buff_steps: (x.bands ?? []).flatMap((b) => (b.all || b.giver !== undefined ? [] : b.n.flatMap((n, i) => (n ? [{ attempt_seconds: when(b.from + i), ability: b.ability, harmful: yes(b.harmful), to: b.player === undefined ? b.to : who(b.player).name, on_boss: yes(b.player === undefined), seconds_on: n }] : [])))),
       boss_health: this.bossHealth(r, n), deaths: this.deaths(r, s.address, n),
     } };
   }
-  event = (l: Line): Row => ({ at_seconds: l.t, kind: l.kind, from: l.by === UNKNOWN ? undefined : l.by, ability: l.ability === UNKNOWN ? undefined : l.ability, to: l.to, amount: l.n, critical: yes(l.marks.includes("critical")), multi_hit: yes(l.marks.includes("multi-hit")), over_time: yes(l.marks.includes("over time")), shielded: l.stopped, too_much: l.over, why: l.why, health_before_percent: l.health });
+  event = (l: Line): Row => ({ at_seconds: l.t, kind: l.kind, from: l.by === UNKNOWN ? undefined : l.by, ability: l.ability === UNKNOWN ? undefined : l.ability, to: l.to, amount: l.n, critical: yes(l.marks.includes("critical")), multi_hit: yes(l.marks.includes("multi-hit")), over_time: yes(l.marks.includes("over time")), shielded: l.stopped, too_much: l.over, why: l.why, harmful: yes(l.harmful), stacks: l.stacks, lasts_seconds: l.lasts, health_before_percent: l.health });
   events(x: Events): Answer {
     const l = x.found?.lines ?? [], r = x.run.run, a = x.attempt === undefined ? undefined : r.attempts[x.attempt], d = x.death === undefined ? undefined : r.deaths[x.death];
     return { summary: x.found ? `${l.length} ${plural(l.length, "event")}${d ? ` in the ten seconds before a death at ${clock(d.t)}` : a ? ` in attempt ${x.attempt! + 1}, ${a.boss}` : ""}${x.found.next ? ", and there are more: follow `next`" : ""}.` : "The recording of this run is gone. Its results are still there.", facts: { ...this.facts(x.run), recording_kept: !!x.found, next: x.found?.next && this.at(`/api/v1/runs/${x.run.address}/events?${x.query}${x.query ? "&" : ""}at=${x.found.next}`) }, lists: { events: l.map(this.event) } };

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bare, BadStream, MOST_PLAYERS, RunBuilder, type Event } from "../src/lib/build.ts";
+import { strip, stretches } from "../src/lib/bands.ts";
 import { between, full, lane, rates, ruler, Tape } from "../src/lib/curves.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
 import { ago, grow, more, runAt } from "../src/lib/play.ts";
 import { attendance, roster, stats } from "../src/lib/stats.ts";
-import { fell, single, together, upTo } from "../src/lib/sums.ts";
+import { fell, shareOn, single, together, upTo } from "../src/lib/sums.ts";
 import { bossNote, compareTables, oneLiner, remark, verdict, wins, wipes } from "../src/lib/words.ts";
 import type { Run } from "../src/lib/types.ts";
 import { csv, text } from "../src/server/api.ts";
@@ -279,4 +280,53 @@ test("a failed attempt can end at its second death, and a won one counts to its 
   const want = r.attempts.map((a, i) => { const d = r.deaths.filter((x) => x.attempt === i), step = b.curves(i)!.step; return a.won || a.reset || d.length < 2 ? Infinity : a.start + (Math.floor((d[1].t - a.start) / step) + 1) * step; }), players = new Set(r.players.map((_, i) => `p${i + 1}`));
   const damage = stream(MADE[1], NOW).filter((e) => { const i = r.attempts.findIndex((a) => e.t / 1000 >= a.start && e.t / 1000 <= a.start + a.length); return e.e === "hit" && players.has(e.from) && !players.has(e.to) && i >= 0 && e.t / 1000 < want[i]; }); assert.equal(sum(cut.damage), sum(damage.map((e) => e.n)));
   assert.equal(upTo(r, "won", undefined, 1, curves)!.length, together(r, "won")!.length); assert.equal(upTo(r, "all", undefined, 1, () => undefined), undefined, "without graphs nothing is guessed");
+});
+
+const AURAS: Event[] = [{ ...START[0], sends: ["hit", "buff"] }, ...START.slice(1), { t: 0, e: "unit", id: "u2", name: "Wisp" }];
+const PULL: Event = { t: 10_000, e: "pull", fight: 1, name: "Aethros", units: ["u1", "u2"] };
+test("buffs: on before the pull, renewed, stacked, kept up by two, taken off, and all gone at once", () => {
+  const b = build([...AURAS, { t: 2000, e: "buff", to: "p1", from: "p1", ability: 7, ms: 9000 }, { t: 3000, e: "buff", to: "p2", ability: 8 }, { t: 4000, e: "buff_end", to: "p2", ability: 8 }, PULL,
+    { t: 12_000, e: "buff", to: "p1", from: "p2", ability: 8 }, { t: 14_000, e: "buff", to: "p1", from: "p2", ability: 8, stacks: 3 }, { t: 15_000, e: "buff", to: "p1", from: "p1", ability: 8 }, { t: 16_000, e: "buff_end", to: "p1", from: "p2", ability: 8, why: "expired" },
+    { t: 13_000 + 3000, e: "buff", to: "u1", from: "p2", ability: 7, harmful: true }, { t: 16_500, e: "buff", to: "u2", from: "u1", ability: 7 }, { t: 17_000, e: "buff", to: "p2", from: "u1", ability: 7, harmful: true }, { t: 18_500, e: "buff_end", to: "p2", from: "u1", ability: 7, why: "dispelled", by: "p2" }]);
+  const held = () => b.run().attempts[0].detail!.held!.map((h) => [h.player ?? h.to, h.ability, !!h.harmful, h.n, h.time, h.most]), find = (who: number | string, what: string) => held().find((h) => h[0] === who && h[1] === what);
+  assert.deepEqual(find(0, "Tornado"), [0, "Tornado", false, 1, 8.5, 1], "it was on at the pull, and a planned end is only a plan"); assert.deepEqual(find(0, "Mend"), [0, "Mend", false, 2, 6.5, 3], "two copies at once count once");
+  assert.deepEqual(find("Aethros", "Tornado"), ["Aethros", "Tornado", true, 1, 2.5, 1]); assert.deepEqual(find(1, "Tornado"), [1, "Tornado", true, 1, 1.5, 1]); assert.equal(find(1, "Mend"), undefined, "over before the pull"); assert.equal(held().length, 4, "a helper's own buffs don't count");
+  assert.deepEqual(b.run().attempts[0].detail!.dispels, [{ player: 1, ability: "Tornado", harmful: true, ally: 1, n: 1 }]);
+  assert.deepEqual(b.run().attempts[0].detail!.gave!.map((g) => [g.player, g.ally ?? g.to, g.ability, g.time]), [[1, 0, "Mend", 4], [1, "Aethros", "Tornado", 2.5]]);
+  b.push({ t: 20_000, e: "buff_end", to: "u1" }); b.push({ t: 21_000, e: "leave", id: "p1" }); b.push({ t: 30_000, e: "buff_end", to: "u1", from: "p2", ability: 7 }); b.push({ t: 30_000, e: "over", fight: 1, result: "won", left: 0 });
+  assert.equal(find("Aethros", "Tornado")![4], 4); assert.equal(find(0, "Tornado")![4], 11, "whoever leaves has nothing anymore"); assert.equal(shareOn({ time: 11 }, 20), 0.55);
+  const bands = b.curves(0)!.bands!, tank = bands.find((x) => x.player === 0 && x.ability === "Tornado")!, all = bands.find((x) => x.all && x.ability === "Tornado" && !x.harmful)!; assert.equal(tank.from, 0); assert.equal(sum(tank.n), 11); assert.deepEqual(all.n, tank.n); assert.equal(sum(all.each!), 11);
+  // What's still on goes into the next fight.
+  b.push({ t: 31_000, e: "buff", to: "p2", ability: 8 }); b.push({ ...PULL, t: 40_000, fight: 2 }); b.push({ t: 44_000, e: "over", fight: 2, result: "wiped", left: 50 }); assert.deepEqual(b.run().attempts[1].detail!.held!.map((h) => [h.player, h.time]), [[1, 4]]);
+  const two = together(b.run(), "all")!.detail!; assert.deepEqual(two.held!.find((h) => h.player === 0 && h.ability === "Mend"), { player: 0, ability: "Mend", n: 2, time: 9, most: 3 }); assert.equal(two.dispels![0].n, 1);
+  assert.throws(() => b.push({ t: 45_000, e: "buff", to: "p9", ability: 7 }), BadStream); assert.throws(() => b.push({ t: 45_000, e: "buff", to: "p1", ability: 99 }), BadStream);
+  const none = build([...START, PULL, { t: 11_000, e: "buff", to: "p1", ability: 7 }].map((e) => (e.e === "pull" ? { ...e, units: ["u1"] } : e))); assert.equal(none.run().attempts[0].detail!.held, undefined, "a server that doesn't say it records them"); assert.equal(none.curves(0)!.bands, undefined);
+});
+test("buffs add up to what the stream says, in short fights and in long ones", () => {
+  for (const m of [MADE[0], { ...MADE[2], crowd: true }, { ...MADE[0], length: 4000, falls: [], fights: [{ ...MADE[0].fights[1], at: 100, for: 3000, dead: MADE[0].fights[1].dead }] }]) {
+    const l = stream(m, NOW), b = build(l), r = b.run();
+    r.attempts.forEach((a, at) => {
+      const end = a.start + a.length, c = b.curves(at)!, who = (id: string) => (id.startsWith("p") ? Number(id.slice(1)) - 1 : a.boss), names = new Map(l.filter((e) => e.e === "ability").map((e) => [e.id, e.name]));
+      // The slow way: every copy's stretches, put together for each holder.
+      const open = new Map<string, number>(), parts = new Map<string, [number, number][]>(), shut = (k: string, t: number) => { const [to,, ab] = k.split("|"), key = `${who(to)}|${names.get(Number(ab))}|${harm.get(k)}`, from = Math.max(a.start, open.get(k)!), until = Math.min(end, t); open.delete(k); if (until > from) parts.set(key, [...(parts.get(key) ?? []), [from, until]]); }, harm = new Map<string, boolean>();
+      for (const e of l) { const t = e.t / 1000, k = `${e.to}|${e.from}|${e.ability}`; if (e.to?.startsWith("u") && e.to !== `u${[...new Set(m.fights.map((f) => f.boss))].indexOf(a.boss) + 1}`) continue; if (e.e === "buff" && !open.has(k)) { open.set(k, t); harm.set(k, !!e.harmful); } else if (e.e === "buff_end") for (const x of e.ability === undefined ? [...open.keys()].filter((x) => x.startsWith(`${e.to}|`)) : open.has(k) ? [k] : []) shut(x, t); }
+      for (const k of [...open.keys()]) shut(k, r.length);
+      const total = (p: [number, number][]) => { let n = 0, last = -1; for (const [x, y] of p.sort((p, q) => p[0] - q[0])) { n += Math.max(0, y - Math.max(x, last)); last = Math.max(last, y); } return n; };
+      const held = a.detail!.held!.filter((h) => h.time > 0); assert.equal(held.length, parts.size);
+      for (const h of held) {
+        const want = total(parts.get(`${h.player ?? h.to}|${h.ability}|${!!h.harmful}`)!); assert.ok(Math.abs(h.time - want) < 0.02, `${h.ability}: ${h.time}, ${want}`);
+        const band = c.bands!.find((x) => x.giver === undefined && !x.all && x.player === h.player && x.to === h.to && x.ability === h.ability && !x.harmful === !h.harmful)!; assert.ok(Math.abs(sum(band.n) - h.time) < 1.3); assert.ok(band.n.every((n) => n >= 0 && n <= c.step + 0.001)); assert.ok(band.from + band.n.length <= Math.ceil(a.length / c.step));
+      }
+      assert.equal(a.detail!.gave!.some((g) => g.ally !== undefined), !m.crowd, "in a crowd, not who gave what to whom"); assert.ok(c.step * 240 >= a.length);
+    });
+  }
+});
+test("more buffs at once than anybody can have: the run goes on without them", () => {
+  const many = (n: number): Event[] => Array.from({ length: n }, (_, i) => ({ t: 1, e: "ability", id: 100 + i, name: `Buff ${i}` })), b = build([...AURAS, { t: 1, e: "player", id: "p3", class: "esper" }, ...many(9000)]);
+  for (const to of ["p1", "p2", "p3"]) for (const from of ["p1", "p2"]) for (let i = 0; i < 9000; i++) b.push({ t: 2, e: "buff", to, from, ability: 100 + i });
+  assert.equal(b.run().missing, true); b.push(PULL); b.push({ t: 11_000, e: "buff_end", to: "p1" }); b.push({ t: 12_000, e: "buff", to: "p1", ability: 7 }); b.push({ t: 13_000, e: "over", fight: 1, result: "won", left: 0 }); assert.equal(b.run().attempts[0].detail!.held!.find((h) => h.player === 0 && h.ability === "Tornado")!.time, 1);
+});
+test("when a buff was on, as bars", () => {
+  assert.deepEqual(stretches([0, 0.5, 1, 1, 0.25, 0, 0.4], 1, 7), [[1.5, 4.25], [6.6, 7]]); assert.deepEqual(stretches([1, 0.5, 1], 1, 3), [[0, 1.25], [1.75, 3]]); assert.deepEqual(stretches([2, 1], 2, 3), [[0, 3]], "the last step is shorter"); assert.deepEqual(stretches([], 1, 5), []);
+  for (const w of [60, 300, 900]) for (const on of [[], [[0, 0.1]], [[0, 50]], [[1, 2], [3, 4], [49, 50]]] as [number, number][][]) assert.doesNotMatch(strip(on, w, 30, { length: 50, color: "red", seed: 1 }), /NaN|undefined|Infinity/);
 });

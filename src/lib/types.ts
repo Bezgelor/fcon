@@ -65,7 +65,7 @@ export interface Attempt {
 }
 
 /** Lists that came later are missing from runs whose recording is gone. */
-export interface Detail { did: Use[]; took: Blow[]; stops?: Stop[]; to?: Toward[] }
+export interface Detail { did: Use[]; took: Blow[]; stops?: Stop[]; to?: Toward[]; held?: Held[]; gave?: Gave[]; dispels?: Dispel[] }
 /** What one player did with one ability in one attempt. `over` is overkill or overhealing, and `missed` how often a hit didn't land. */
 export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; multis?: number; total: number; most: number; over: number; missed?: number }
 /** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it didn't land. */
@@ -75,6 +75,12 @@ export interface Blow { player: number; by: string; ability: string; n: number; 
 export interface Toward { player: number; heal: boolean; to?: string; ally?: number; boss?: true; n: number; total: number; over: number; stopped: number }
 /** Casts one player interrupted. `of` is who was casting. */
 export interface Stop { player: number; ability: string; of: string; n: number }
+/** How long one player, or the boss (`to`), had a buff or debuff in one attempt. `n` is how often it landed, `time` the seconds it was on, `most` its most stacks. Copies from several players count once. */
+export interface Held { player?: number; to?: string; ability: string; harmful?: true; n: number; time: number; most: number }
+/** The same for what one player put on somebody else: on the boss (`to`), or on another player (`ally`, not in a crowd). */
+export interface Gave extends Held { player: number; ally?: number }
+/** What one player took off somebody: a debuff off a player (`ally`), or a buff off an enemy (`to`). */
+export interface Dispel { player: number; ability: string; harmful?: true; to?: string; ally?: number; n: number }
 /** The names behind the ids in a recording. `slots` are places in `players`. */
 export interface Words { slots: Record<string, number>; units: Record<string, string>; abilities: Record<string, string> }
 

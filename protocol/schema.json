@@ -203,6 +203,36 @@
       "if": {
         "properties": {
           "e": {
+            "const": "buff"
+          }
+        },
+        "required": [
+          "e"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/buff"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "e": {
+            "const": "buff_end"
+          }
+        },
+        "required": [
+          "e"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/buff_end"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "e": {
             "const": "health"
           }
         },
@@ -1080,6 +1110,79 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 9007199254740991
+    },
+    "buff": {
+      "type": "object",
+      "required": [
+        "t",
+        "e",
+        "to",
+        "ability"
+      ],
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/time"
+        },
+        "e": {
+          "const": "buff"
+        },
+        "to": {
+          "$ref": "#/$defs/ref"
+        },
+        "from": {
+          "$ref": "#/$defs/ref"
+        },
+        "ability": {
+          "$ref": "#/$defs/count"
+        },
+        "stacks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 43200000
+        },
+        "harmful": {
+          "type": "boolean"
+        }
+      }
+    },
+    "buff_end": {
+      "type": "object",
+      "required": [
+        "t",
+        "e",
+        "to"
+      ],
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/time"
+        },
+        "e": {
+          "const": "buff_end"
+        },
+        "to": {
+          "$ref": "#/$defs/ref"
+        },
+        "from": {
+          "$ref": "#/$defs/ref"
+        },
+        "ability": {
+          "$ref": "#/$defs/count"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+        },
+        "by": {
+          "$ref": "#/$defs/ref"
+        }
+      }
     }
   }
 }

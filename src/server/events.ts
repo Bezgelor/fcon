@@ -3,12 +3,12 @@ import { labels } from "../lib/words.ts";
 import { GROUND, UNKNOWN, type Run, type Words } from "../lib/types.ts";
 import type { Store } from "./db.ts";
 
-export const KINDS = { damage: "Damage done", taken: "Damage taken", healing: "Healing", miss: "Missed", interrupt: "Interrupts", death: "Deaths" } as const;
+export const KINDS = { damage: "Damage done", taken: "Damage taken", healing: "Healing", miss: "Missed", interrupt: "Interrupts", buff: "Buffs and debuffs", dispel: "Dispels", death: "Deaths" } as const;
 export type Kind = keyof typeof KINDS;
 /** What to look for. Times are seconds from the start of the run. `to` is only what reached this player, `player` what they did as well. */
 export interface Ask { from: number; until: number; player?: number; to?: number; kind?: Kind; ability?: string; at?: string }
 /** `health` is what the receiver had left at the last reading before, in percent. */
-export interface Line { t: number; kind: Kind; by: string; to: string; ability: string; n?: number; over?: number; stopped?: number; why?: string; marks: string[]; health?: number }
+export interface Line { t: number; kind: Kind; by: string; to: string; ability: string; n?: number; over?: number; stopped?: number; why?: string; marks: string[]; health?: number; /** For a buff. */ harmful?: boolean; stacks?: number; lasts?: number }
 /** `next` is where the list goes on, if it does. `searched` is how far we looked: in a crowd, one page can't read it all. */
 export interface Found { lines: Line[]; next?: string; searched: number }
 
@@ -19,9 +19,12 @@ const MOST = 60_000, AT_ONCE = 20;
 const BEFORE = 3;
 
 /** Reads a part of a run's recording. Batch by batch, so a long fight of two hundred players never sits in memory as a whole. */
-export async function events(db: Store, id: string, run: Run, words: Words, ask: Ask, size = PAGE, health = new Map<string, number>()): Promise<Found> {
+export async function events(db: Store, id: string, run: Run, words: Words, ask: Ask, size = PAGE, health = new Map<string, number>(), renewals = ask.kind === "buff"): Promise<Found> {
   const names = labels(run), lines: Line[] = [], [batch, index] = place(ask.at);
   const name = (x?: string) => (x === undefined ? UNKNOWN : x in words.slots ? names[words.slots[x]] : words.units[x] ?? UNKNOWN), slot = (x?: string) => (x === undefined ? undefined : words.slots[x]);
+  // A buff that's on already was only renewed. With everything else in the list, that would bury the rest.
+  // Each page starts without knowing what's on, so the first renewal on a page reads "on". It is.
+  const on = new Set<string>();
   let read = 0, searched = ask.from;
   for (let from = batch; ; ) {
     const some = await db.recording(id, from, ask.at ? ask.from : ask.from - BEFORE, ask.until, AT_ONCE);
@@ -35,12 +38,14 @@ export async function events(db: Store, id: string, run: Run, words: Words, ask:
         if (lines.length >= size || read >= MOST) return { lines, next: `${n}-${i}`, searched };
         read++; searched = Math.max(searched, t);
         if (t < ask.from) continue;
-        const l = line(e, t, slot, name, words);
+        const l = line(e, t, slot, name, words), aura = `${e.to}|${e.from}|${e.ability}`, had = on.has(aura);
+        if (e.e === "buff") on.add(aura); else if (e.e === "buff_end") { if (e.ability === undefined) { for (const k of on) if (k.startsWith(`${e.to}|`)) on.delete(k); } else on.delete(aura); }
+        if (l && e.e === "buff" && had) { if (!renewals) continue; l.why = "renewed"; }
         if (!l || (ask.kind && l.kind !== ask.kind) || (ask.ability !== undefined && l.ability !== ask.ability)) continue;
-        const a = slot(e.from), b = slot(e.e === "death" ? e.id : e.to);
+        const a = slot(e.e === "buff_end" && l.kind === "dispel" ? e.by : e.from), b = slot(e.e === "death" ? e.id : e.to);
         if ((ask.player !== undefined && a !== ask.player && b !== ask.player) || (ask.to !== undefined && b !== ask.to)) continue;
         const h = health.get(e.e === "death" ? e.id : e.to);
-        lines.push(h === undefined || e.e === "death" ? l : { ...l, health: h });
+        lines.push(h === undefined || e.e === "death" || e.e.startsWith("buff") ? l : { ...l, health: h });
       }
     }
     if (some.length < AT_ONCE) return { lines, searched: ask.until };
@@ -50,7 +55,7 @@ export async function events(db: Store, id: string, run: Run, words: Words, ask:
 /** All of it, a good part at a time. */
 export async function* every(db: Store, id: string, run: Run, words: Words): AsyncGenerator<Line[]> {
   const health = new Map<string, number>(), until = run.length;
-  for (let at: string | undefined, first = true; first || at; first = false) { const f = await events(db, id, run, words, { from: 0, until, at }, 5000, health); yield f.lines; at = f.next; }
+  for (let at: string | undefined, first = true; first || at; first = false) { const f = await events(db, id, run, words, { from: 0, until, at }, 5000, health, true); yield f.lines; at = f.next; }
 }
 /** "12-340" is line 340 of batch 12. */
 const place = (at = "0-0"): [number, number] => { const m = /^(\d{1,8})-(\d{1,8})$/.exec(at); return m ? [Number(m[1]), Number(m[2])] : [0, 0]; };
@@ -66,6 +71,9 @@ function line(e: Event, t: number, slot: (x?: string) => number | undefined, nam
     case "heal": return { t, kind: "healing", by, to: name(e.to), ability, n: e.n, ...(e.over ? { over: e.over } : {}), marks };
     case "miss": return { t, kind: "miss", by, to: name(e.to), ability, why: e.why === "immune" ? "immune" : "deflected", marks };
     case "interrupt": return { t, kind: "interrupt", by, to: name(e.to), ability, marks };
+    case "buff": return { t, kind: "buff", by, to: name(e.to), ability, why: "on", marks: [], ...(e.harmful ? { harmful: true } : {}), ...(e.stacks > 1 ? { stacks: e.stacks } : {}), ...(e.ms ? { lasts: e.ms / 1000 } : {}) };
+    // Whoever took it off did something, and that's who the line is about.
+    case "buff_end": return e.why === "dispelled" && e.by !== undefined ? { t, kind: "dispel", by: name(e.by), to: name(e.to), ability, why: "taken off", marks: [] } : { t, kind: "buff", by, to: name(e.to), ability: e.ability === undefined ? "All of them" : ability, why: e.why === "expired" ? "ran out" : e.why ?? "ended", marks: [] };
     case "death": return { t, kind: "death", by: e.fall ? GROUND : name(e.by), to: name(e.id), ability, marks };
   }
 }

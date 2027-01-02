@@ -2,9 +2,10 @@ import { besideAbilities, besideRows, called } from "../lib/beside.ts";
 import { sum, type Curves, type Over } from "../lib/curves.ts";
 import { parts } from "../lib/fight.ts";
 import { ahead } from "../lib/marks.ts";
+import { inside } from "../lib/openings.ts";
 import { attendance, bests, roster, stats, type Seen, type Stats } from "../lib/stats.ts";
 import { shareOn, single, together, WHICH, type Sum } from "../lib/sums.ts";
-import { GROUND, UNKNOWN, type Held, type Player, type Run } from "../lib/types.ts";
+import { GROUND, UNKNOWN, type Held, type Moment, type Player, type Run } from "../lib/types.ts";
 import { clock, compareTables, groupSize, labels, outcome, plural, verdict, whole, type Row as Numbers } from "../lib/words.ts";
 import type { Listed, Placed } from "./db.ts";
 import type { Line } from "./events.ts";
@@ -55,8 +56,12 @@ export class Api {
       buffs: (d?.held ?? []).map((h) => ({ ...of, ...(h.player === undefined ? {} : who(h.player)), on_boss: yes(h.player === undefined), ability: h.ability, harmful: yes(h.harmful), ...on(h) })),
       buffs_given: (d?.gave ?? []).map((h) => ({ ...of, ...who(h.player), ability: h.ability, harmful: yes(h.harmful), to: h.ally === undefined ? h.to : who(h.ally).name, on_boss: yes(h.ally === undefined), ...on(h) })),
       dispels: (d?.dispels ?? []).map((y) => ({ ...of, ...who(y.player), ability: y.ability, harmful: yes(y.harmful), to: y.ally === undefined ? y.to : who(y.ally).name, times: y.n })),
+      moments: this.moments(r, d?.moments, of),
+      moment_players: d?.moments?.length ? ((m) => m.players.map((p, i): Row => ({ ...of, ...who(i), moment_damage: p.moment, moment_damage_per_second: per(p.moment, m.time), other_damage: p.other, other_damage_per_second: per(p.other, m.rest), moment_percent: round((100 * p.moment) / Math.max(1, x.damage[i]), 10) })))(inside(d.moments, x.damage, x.length)) : [],
+      armor_broken: (d?.broke ?? []).map((b) => ({ ...of, ...who(b.player), count: b.n })),
     };
   }
+  private moments(r: Run, l: Moment[] = [], of: Row = {}): Row[] { const who = this.who(r); return l.map((m) => { const all = sum(m.damage); return { ...of, ...(m.attempt === undefined ? {} : { attempt: m.attempt + 1, boss: r.attempts[m.attempt].boss }), attempt_seconds: round(m.t), length_seconds: round(m.length), to: m.to, ...(m.by === undefined ? {} : who(m.by)), ability: m.cast, damage: all, damage_per_second: per(all, m.length) }; }); }
   private deaths(r: Run, address?: string, only?: number): Row[] {
     const who = this.who(r);
     return r.deaths.flatMap((d, i) => (only !== undefined && d.attempt !== only ? [] : [{ death: i + 1, at_seconds: round(d.t), attempt: d.attempt < 0 ? undefined : d.attempt + 1, boss: r.attempts[d.attempt]?.boss, ...who(d.player), cause: d.cause, from: d.by === UNKNOWN || d.by === GROUND ? undefined : d.by, ...(address ? { events: `${this.to("runs", address).api}/events?death=${i + 1}` } : {}) }]));
@@ -70,7 +75,7 @@ export class Api {
       players: this.players(r, all),
       attempts: r.attempts.map((a, i) => ({ attempt: i + 1, boss: a.boss, try: a.no, result: a.won ? "defeated" : a.going ? "fighting" : a.reset ? "reset" : "failed", boss_left_percent: a.left ?? undefined, start_seconds: round(a.start), length_seconds: round(a.length), deaths: sum(sums[i].deaths), ...(api ? { graphs: `${api}/graphs/${i + 1}`, events: `${api}/events?attempt=${i + 1}` } : {}) })),
       attempt_players: sums.flatMap((x, i) => r.players.map((_, p) => ({ attempt: i + 1, boss: r.attempts[i].boss, ...who(p), ...this.did(r, x, p) }))),
-      abilities: join("abilities"), hits_taken: join("hits_taken"), targets: join("targets"), interrupts: join("interrupts"), buffs: join("buffs"), buffs_given: join("buffs_given"), dispels: join("dispels"),
+      abilities: join("abilities"), hits_taken: join("hits_taken"), targets: join("targets"), interrupts: join("interrupts"), moments: join("moments"), moment_players: join("moment_players"), armor_broken: join("armor_broken"), buffs: join("buffs"), buffs_given: join("buffs_given"), dispels: join("dispels"),
       deaths: this.deaths(r, address),
       loot: r.attempts.flatMap((a, i) => (a.loot ?? []).flatMap((d): Row[] => { const drop = { attempt: i + 1, boss: d.boss, at_seconds: round(d.t), item: d.item, item_name: d.name, count: d.count }, left = d.count - sum(d.awards.map((w) => w.count)); return [...d.awards.map((w) => ({ ...drop, ...who(w.player), received: w.count })), ...(left ? [drop] : [])]; })),
       health: r.health.map((h) => ({ at_seconds: round(h.t), health_percent: round(h.h) })), boss_health: this.bossHealth(r),
@@ -91,6 +96,7 @@ export class Api {
       steps: x.everyone.damage.flatMap((_, i) => x.players.map((p) => ({ attempt_seconds: when(i), ...who(p.player), damage: p.damage[i], healing: p.healing[i], damage_taken: p.taken[i] }))),
       ability_steps: x.abilities.flatMap((c) => c.n.flatMap((n, i) => (n ? [{ attempt_seconds: when(c.from + i), ...who(c.player), ability: c.ability, does: DOES[c.kind], from: c.by, amount: n }] : []))),
       buff_steps: (x.bands ?? []).flatMap((b) => (b.all || b.giver !== undefined ? [] : b.n.flatMap((n, i) => (n ? [{ attempt_seconds: when(b.from + i), ability: b.ability, harmful: yes(b.harmful), to: b.player === undefined ? b.to : who(b.player).name, on_boss: yes(b.player === undefined), seconds_on: n }] : [])))),
+      moments: this.moments(r, a.detail?.moments, { attempt: n + 1, boss: a.boss }), armor_steps: (x.armor ?? []).flatMap((q) => q.at.map(([t, k]) => ({ attempt_seconds: round(t), to: q.to, armor: k }))),
       boss_health: this.bossHealth(r, n), deaths: this.deaths(r, s.address, n),
     } };
   }

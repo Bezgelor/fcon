@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.14.0 (January 2, 2027)
+
+Moments of Opportunity and interrupt armor
+
+- The graphs of a fight mark when the boss was open after somebody stopped its cast, and choosing a time jumps to that moment. A new line shows the boss's interrupt armor, which the group has to break first.
+- The exact numbers show who opened each moment, how much damage the group did to the boss in it, what every player did inside and outside the moments, and who broke the armor.
+- "Everything that happened" has interrupt armor as a choice, and the downloads have all of it.
+- So far only the made-up runs have this. A game server has to send it, and the protocol now says how.
+
 ## 0.13.0 (January 2, 2027)
 
 Who had which buff, and when

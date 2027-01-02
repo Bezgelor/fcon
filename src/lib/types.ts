@@ -65,7 +65,7 @@ export interface Attempt {
 }
 
 /** Lists that came later are missing from runs whose recording is gone. */
-export interface Detail { did: Use[]; took: Blow[]; stops?: Stop[]; to?: Toward[]; held?: Held[]; gave?: Gave[]; dispels?: Dispel[] }
+export interface Detail { did: Use[]; took: Blow[]; stops?: Stop[]; to?: Toward[]; held?: Held[]; gave?: Gave[]; dispels?: Dispel[]; moments?: Moment[]; broke?: Broke[] }
 /** What one player did with one ability in one attempt. `over` is overkill or overhealing, and `missed` how often a hit didn't land. */
 export interface Use { player: number; ability: string; heal: boolean; n: number; crits: number; multis?: number; total: number; most: number; over: number; missed?: number }
 /** What one ability did to one player in one attempt. `stopped` is what shields and absorbs took, `missed` how often it didn't land. */
@@ -81,6 +81,10 @@ export interface Held { player?: number; to?: string; ability: string; harmful?:
 export interface Gave extends Held { player: number; ally?: number }
 /** What one player took off somebody: a debuff off a player (`ally`), or a buff off an enemy (`to`). */
 export interface Dispel { player: number; ability: string; harmful?: true; to?: string; ally?: number; n: number }
+/** One Moment of Opportunity: the boss `to` was open from `t` seconds after the pull. `by` stopped its cast, and `damage` is what each player did to it until it closed. */
+export interface Moment { t: number; length: number; to: string; by?: number; cast?: string; damage: number[]; /** When several attempts are added up: which one, from 0. */ attempt?: number }
+/** How many points of interrupt armor one player took off the boss. */
+export interface Broke { player: number; n: number }
 /** The names behind the ids in a recording. `slots` are places in `players`. */
 export interface Words { slots: Record<string, number>; units: Record<string, string>; abilities: Record<string, string> }
 

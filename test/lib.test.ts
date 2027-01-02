@@ -5,6 +5,7 @@ import { strip, stretches } from "../src/lib/bands.ts";
 import { between, full, lane, rates, ruler, Tape } from "../src/lib/curves.ts";
 import { graph } from "../src/lib/graph.ts";
 import { hasMap, map } from "../src/lib/map.ts";
+import { inside, joined, openFor } from "../src/lib/openings.ts";
 import { ago, grow, more, runAt } from "../src/lib/play.ts";
 import { attendance, roster, stats } from "../src/lib/stats.ts";
 import { fell, shareOn, single, together, upTo } from "../src/lib/sums.ts";
@@ -329,4 +330,59 @@ test("more buffs at once than anybody can have: the run goes on without them", (
 test("when a buff was on, as bars", () => {
   assert.deepEqual(stretches([0, 0.5, 1, 1, 0.25, 0, 0.4], 1, 7), [[1.5, 4.25], [6.6, 7]]); assert.deepEqual(stretches([1, 0.5, 1], 1, 3), [[0, 1.25], [1.75, 3]]); assert.deepEqual(stretches([2, 1], 2, 3), [[0, 3]], "the last step is shorter"); assert.deepEqual(stretches([], 1, 5), []);
   for (const w of [60, 300, 900]) for (const on of [[], [[0, 0.1]], [[0, 50]], [[1, 2], [3, 4], [49, 50]]] as [number, number][][]) assert.doesNotMatch(strip(on, w, 30, { length: 50, color: "red", seed: 1 }), /NaN|undefined|Infinity/);
+});
+
+const ARMOR: Event[] = [{ ...START[0], sends: ["hit", "heal", "health", "interrupt", "buff", "moment", "armor"] }, ...START.slice(1), { t: 0, e: "unit", id: "u2", name: "Storm Wisp", boss: false }, { t: 0, e: "unit", id: "u3", name: "Arcanist", boss: true }];
+const open = (t: number, to = "u1", from = to): Event => ({ t, e: "buff", to, from, ability: 8, harmful: true, moment: true }), shut = (t: number, to = "u1", from = to): Event => ({ t, e: "buff_end", to, from, ability: 8 });
+const dealt = (t: number, from: string, n: number, to = "u1"): Event => ({ t, e: "hit", from, to, ability: 7, n }), points = (t: number, n: number, by?: string, id = "u1"): Event => ({ t, e: "armor", id, n, ...(by ? { by } : {}) });
+const pulled = (t = 10_000, fight = 1): Event => ({ t, e: "pull", fight, units: ["u1", "u3"], name: "Aethros" }), stopped = (t: number, from: string, to = "u1"): Event => ({ t, e: "interrupt", from, to, ability: 7 });
+
+test("moments of opportunity: who opened them, what was done in them, and two at once", () => {
+  const b = build([...ARMOR, open(9000), pulled(), dealt(11_000, "p1", 100), shut(12_000), dealt(12_000, "p1", 7),
+    stopped(20_000, "p2"), open(20_000), dealt(21_000, "p1", 50), dealt(21_000, "p2", 30), dealt(21_500, "p2", 999, "u2"), dealt(21_500, "p2", 11, "u3"), open(22_000, "u1", "p1"), shut(23_000), dealt(23_500, "p1", 5), shut(24_000, "u1", "p1"),
+    open(30_000, "u3"), stopped(30_100, "p1", "u3"), open(31_000), { t: 32_000, e: "buff_end", to: "u3" }, shut(34_000), stopped(40_000, "p1"), open(45_000), dealt(46_000, "p2", 40)]);
+  const now = () => b.run().attempts[0], list = () => now().detail?.moments ?? [];
+  b.push({ t: 47_000, e: "over", fight: 1, result: "won", left: 0 });
+  assert.deepEqual(list(), [
+    { t: 0, length: 2, to: "Aethros", damage: [100, 0] }, { t: 10, length: 4, to: "Aethros", by: 1, cast: "Tornado", damage: [55, 30] }, { t: 20, length: 2, to: "Arcanist", by: 0, cast: "Tornado", damage: [0, 0] },
+    { t: 21, length: 3, to: "Aethros", damage: [0, 0] }, { t: 35, length: 2, to: "Aethros", damage: [0, 40] },
+  ], "open at the pull, held open by two, told before its interrupt, and still open at the end. An interrupt long before isn't the reason");
+  const x = inside(list(), now().damage, now().length); assert.equal(x.time, 12); assert.equal(x.rest, 25); assert.deepEqual(x.players, [{ moment: 155, other: 7 }, { moment: 70, other: 1010 }]); assert.deepEqual(now().damage, [162, 1080]);
+  assert.deepEqual(b.curves(0)!.open, [{ to: "Aethros", at: [[0, 2], [10, 14], [21, 24], [35, 37]] }, { to: "Arcanist", at: [[20, 22]] }]);
+  // Two attempts that are open at the same second don't overlap.
+  b.push(pulled(50_000, 2)); b.push(shut(51_000)); b.push({ t: 60_000, e: "over", fight: 2, result: "wiped", left: 50 }); const all = together(b.run(), "all")!; assert.equal(openFor(all.detail!.moments!), 13); assert.deepEqual(all.detail!.moments!.map((m) => m.attempt), [0, 0, 0, 0, 0, 1]);
+  assert.deepEqual(joined([[5, 9], [1, 2], [2, 3], [6, 7]]), [[1, 3], [5, 9]]);
+});
+
+test("interrupt armor: who broke it, what came back, and a boss that can't be interrupted", () => {
+  const b = build([...ARMOR, points(0, 3), points(5000, 2, "p1"), pulled(), points(12_000, 0, "p2"), points(12_500, 0, "p2"), points(20_000, 3), points(21_000, 2, "p1"), points(21_000, 1, "p1"), points(25_000, 1, undefined, "u2"), points(30_000, -1, "p1"), points(33_000, 2), points(34_000, 1)]);
+  b.push({ t: 40_000, e: "over", fight: 1, result: "won", left: 0 });
+  assert.deepEqual(b.curves(0)!.armor, [{ to: "Aethros", at: [[0, 2], [2, 0], [10, 3], [11, 1], [20, -1], [23, 2], [24, 1]] }], "it starts with what it had at the pull, and helpers don't count");
+  assert.deepEqual(b.run().attempts[0].detail!.broke, [{ player: 1, n: 2 }, { player: 0, n: 2 }], "not what was broken before the pull, nor what went without anybody, nor becoming uninterruptible");
+  b.push(pulled(50_000, 2)); b.push(points(51_000, 0, "p1")); b.push({ t: 60_000, e: "over", fight: 2, result: "won", left: 0 }); assert.deepEqual(together(b.run(), "all")!.detail!.broke, [{ player: 0, n: 3 }, { player: 1, n: 2 }]);
+});
+
+test("a server that doesn't record moments or armor: nothing is made up", () => {
+  const r = build([...START, { ...pulled(), units: ["u1"] }, open(11_000), dealt(12_000, "p1", 5), { t: 20_000, e: "over", fight: 1, result: "won", left: 0 }]); const d = r.run().attempts[0].detail!; assert.ok(!("moments" in d) && !("broke" in d)); assert.ok(!("open" in r.curves(0)!) && !("armor" in r.curves(0)!));
+});
+
+test("moments and armor in the made-up runs are what the stream says", () => {
+  let seen = 0;
+  for (const m of MADE) {
+    const l = stream(m, NOW), b = build(l), r = b.run();
+    m.fights.forEach((f, i) => {
+      const from = f.at * 1000, to = (f.at + f.for) * 1000, unit = l.filter((e) => e.e === "pull")[i].units[0], a = r.attempts[i], on = l.filter((e) => e.e === "buff" && e.moment && e.t >= from && e.t < to);
+      const spans = on.map((e) => [e.t, Math.min(to, l.find((x) => x.e === "buff_end" && x.t > e.t && x.to === unit && x.ability === e.ability)?.t ?? to)]), within = (e: Event) => e.to === unit && spans.some(([x, y]) => e.t >= x && e.t < y);
+      const want = r.players.map((_, p) => sum(l.filter((e) => e.e === "hit" && e.from === `p${p + 1}` && within(e)).map((e) => e.n))), got = r.players.map((_, p) => sum(a.detail!.moments!.map((x) => x.damage[p])));
+      assert.deepEqual(got, want); assert.equal(a.detail!.moments!.length, on.length); assert.ok(a.detail!.moments!.every((x) => x.by !== undefined && x.cast)); seen += on.length;
+      const took = l.filter((e) => e.e === "armor" && e.by && e.t >= from && e.t < to).length; assert.equal(sum(a.detail!.broke!.map((x) => x.n)), took);
+      const rest = inside(a.detail!.moments!, a.damage, a.length); rest.players.forEach((p, k) => assert.equal(p.moment + p.other, a.damage[k]));
+    });
+  }
+  assert.ok(seen > 50);
+});
+
+test("interrupt armor jumps: every change is drawn, without rounding", () => {
+  const points = Array.from({ length: 400 }, (_, i): [number, number] => [i >> 1, ((i + 1) >> 1) % 2 ? 2 : 0]), svg = (steps?: true) => lane(points, 300, 40, { length: 200, top: 2, color: "red", seed: 3, ...(steps ? { steps } : {}) });
+  const line = svg(true).match(/<path d="(M[^"]+)"[^>]*stroke="red" stroke-width="2"/)?.[1]; assert.ok(line, "the line is there"); assert.ok(!/[CQ]/.test(line)); assert.ok(line.split("L").length >= 400, "a dip that lasts a moment isn't lost");
 });

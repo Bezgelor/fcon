@@ -138,8 +138,9 @@ Introduce a player, guild, unit, or ability before you use it.
 | `heal` | `to`, `n`, and optionally `from`, `ability`, `over`, `shield`, `crit`, `periodic`, `multi` |
 | `miss` | `to`, `why` (`deflect` or `immune`), and optionally `from`, `ability` |
 | `interrupt` | `from`, `to`, and optionally `ability` (the one that was interrupted) |
-| `buff` | `to`, `ability`, and optionally `from`, `stacks`, `ms`, `harmful` |
+| `buff` | `to`, `ability`, and optionally `from`, `stacks`, `ms`, `harmful`, `moment` |
 | `buff_end` | `to`, and optionally `ability`, `from`, `why`, `by` |
+| `armor` | `id`, `n`, and optionally `by` |
 | `health` | `of`: percent for each id, like `{"p1": 82, "u9": 41}`. At most once a second |
 | `phase` | `fight`, `name` |
 | `loot` | `fight`, `boss`, `drop`, `item`, `count`, and optionally `name` and `to` |
@@ -174,6 +175,24 @@ markers and passive effects that no client shows.
 ```json
 {"t":8200,"e":"buff","to":"u3","from":"p2","ability":45678,"stacks":2,"ms":8000,"harmful":true}
 {"t":16200,"e":"buff_end","to":"u3","from":"p2","ability":45678,"why":"expired"}
+```
+
+### Moments of Opportunity and interrupt armor (optional)
+
+Include `moment` in `sends` if the server marks Moments of Opportunity, and `armor` if it records interrupt armor. They work without each other.
+
+- A Moment of Opportunity is a `buff` on the boss with `"moment": true`, usually a debuff the boss puts on itself when its cast is stopped. The boss is open
+  until the `buff_end`. Send the `interrupt` that caused it first, or right after it: then a client knows who opened the moment.
+- `armor` says how many points of interrupt armor a boss has **now**. Send it when a boss is first seen, and then only when the number changes: when somebody breaks
+  some, and when they come back. `-1` is a boss that can't be interrupted.
+- `by` is the player who took the points off. Leave it out when they come back.
+
+```json
+{"t":7300,"e":"armor","id":"u3","n":0,"by":"p2"}
+{"t":7900,"e":"interrupt","from":"p4","to":"u3","ability":45001}
+{"t":7900,"e":"buff","to":"u3","from":"u3","ability":30334,"ms":4000,"harmful":true,"moment":true}
+{"t":11900,"e":"buff_end","to":"u3","from":"u3","ability":30334,"why":"expired"}
+{"t":11900,"e":"armor","id":"u3","n":2}
 ```
 
 ### Boss loot (optional)

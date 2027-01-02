@@ -1,4 +1,5 @@
 import type { Band, Bands } from "./bands.ts";
+import type { Armor, Open } from "./openings.ts";
 import { cross, esc, f1, hand, hatch, INK, PAPER, shaky, stroke, type Point } from "./pencil.ts";
 
 /** What can be drawn over time, and how the page calls it. */
@@ -8,7 +9,7 @@ export type Over = keyof typeof OVER;
  * One fight over time. Every list of numbers has one for each step of `step` seconds, from the pull on.
  * In a crowd, only those we draw have lines of their own. `everyone` has them all.
  */
-export interface Curves { start: number; length: number; step: number; everyone: Record<Over, number[]>; players: ({ player: number } & Record<Over, number[]>)[]; abilities: Curve[]; /** Buffs and debuffs. Missing when the server doesn't record them, and in runs from before we kept them. */ bands?: Band[] }
+export interface Curves { start: number; length: number; step: number; everyone: Record<Over, number[]>; players: ({ player: number } & Record<Over, number[]>)[]; abilities: Curve[]; /** Buffs and debuffs. Missing when the server doesn't record them, and in runs from before we kept them. */ bands?: Band[]; /** Moments of Opportunity and interrupt armor, when the server records them. */ open?: Open[]; armor?: Armor[] }
 /** One ability of one player. `n` begins at step `from`, and there's nothing before or after. */
 export interface Curve { player: number; kind: Over; ability: string; /** Who it came from, for damage taken. */ by?: string; total: number; from: number; n: number[] }
 
@@ -62,18 +63,19 @@ export function rates(n: number[], step: number, length: number): number[] {
 /** What happened between two moments, in seconds from the pull. Both are on a step. */
 export const between = (n: number[], step: number, a: number, b: number): number => sum(n.slice(Math.round(a / step), Math.ceil(b / step - 1e-9)));
 
-export interface LaneOptions { length: number; /** The value at the top. Lanes that are compared share one. */ top: number; color: string; seed: number; /** Deaths, in seconds from the pull. */ deaths?: number[] }
+export interface LaneOptions { length: number; /** The value at the top. Lanes that are compared share one. */ top: number; color: string; seed: number; /** Deaths, in seconds from the pull. */ deaths?: number[]; /** When the boss was open. */ open?: [number, number][]; /** Something that only jumps, from one point to the next: no rounding, and no point left out. */ steps?: true }
 /** One line over the whole fight, rubbed in below. `points` are [seconds, value]. */
 export function lane(points: [number, number][], w: number, h: number, o: LaneOptions): string {
   const x = (t: number) => 1 + (Math.min(t, o.length) / Math.max(1, o.length)) * (w - 2), y0 = h - 5, y = (v: number) => y0 - (Math.min(v, o.top) / Math.max(1e-9, o.top)) * (y0 - 5), out: string[] = [];
   out.push(stroke(shaky([[1, y0], [w / 3, y0 + 0.6], [(w * 2) / 3, y0 - 0.6], [w - 1, y0]], o.seed, 1), INK, 1.3, 'opacity="0.55"'));
+  for (const [a, b] of o.open ?? []) { const l = x(a), r = Math.max(l + 2, x(b)); out.push(`<path d="M${f1(l)} 1L${f1(r)} 1L${f1(r)} ${f1(y0)}L${f1(l)} ${f1(y0)}Z" fill="var(--o)" opacity="0.24"/>`); }
   if (points.some((p) => p[1] > 0)) {
     // One point every few pixels, the highest of each, so a short peak isn't lost.
-    const every = Math.max(1, Math.ceil((points.length * 4) / w)), pts: Point[] = [];
+    const every = o.steps ? 1 : Math.max(1, Math.ceil((points.length * 4) / w)), pts: Point[] = [];
     for (let i = 0; i < points.length; i += every) { const some = points.slice(i, i + every), best = some.reduce((a, b) => (b[1] > a[1] ? b : a)); pts.push([x(best[0]), y(best[1])]); }
     if (pts.length === 1) pts.push([x(o.length), pts[0][1]]);
     pts.unshift([1, pts[0][1]]); pts.push([x(o.length), pts.at(-1)![1]]);
-    const line = shaky(pts, o.seed + 1, 0.8);
+    const line = o.steps ? `M${pts.map((p) => `${f1(p[0])} ${f1(p[1])}`).join("L")}` : shaky(pts, o.seed + 1, 0.8);
     out.push(hatch(`${line}L${f1(x(o.length))} ${f1(y0)}L1 ${f1(y0)}Z`, [1, 4, w - 1, y0], o.color, 6, o.seed + 2, 1.5, 0.5), stroke(line, o.color, 2));
   }
   for (const [i, t] of (o.deaths ?? []).entries()) out.push(cross(Math.max(6, Math.min(w - 6, x(t))), y0 - 7, 4.6, o.seed + i, "var(--foe)", 3));

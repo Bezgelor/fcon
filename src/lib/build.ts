@@ -1,6 +1,7 @@
 import { aura, Bands, type Aura } from "./bands.ts";
 import { Tape, type Curves } from "./curves.ts";
 import { cast } from "./fight.ts";
+import { ENDLESS, Openings, SOON, type Stopped } from "./openings.ts";
 import { GROUND, UNKNOWN, type Attempt, type Blow, type Death, type Detail, type Dispel, type Drop, type Player, type Role, type Run, type Stop, type Toward, type Use, type Words } from "./types.ts";
 
 /** One line of the stream (protocol/README.md). Its own fields were checked against protocol/schema.json before it gets here. */
@@ -19,7 +20,7 @@ export const MOST_PLAYERS = 200;
 const BUSY = 3;
 const LIMITS = { events: 3_000_000, players: MOST_PLAYERS, named: 10_000, attempts: 500, deaths: 8000, drops: 4000, awards: 8000, auras: 50_000 };
 
-interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape; bands: Bands; dispels: Map<string, Dispel>; /** When each player last did something, and the active seconds before that. */ busy: Map<number, { last: number; before: number }> }
+interface Fight { a: Attempt; units: Set<string>; did: Map<string, Use>; took: Map<string, Blow>; stops: Map<string, Stop>; to: Map<string, Toward>; tape: Tape; bands: Bands; openings: Openings; dispels: Map<string, Dispel>; /** When each player last did something, and the active seconds before that. */ busy: Map<number, { last: number; before: number }> }
 interface Person { id: string; who?: string; guild?: string; hp?: number; gone?: boolean; last?: { t: number; by: string; what: string } }
 
 /** Turns a stream into a run, a few events at a time. `run()` can be asked for at any moment. */
@@ -43,6 +44,9 @@ export class RunBuilder {
   /** What everybody has on them right now, by who has it, then by who it's from and the ability. It goes on between the fights. */
   private auras = new Map<string, Map<string, Aura>>();
   private up = 0;
+  /** Each boss's interrupt armor right now, and who stopped it last. */
+  private armor = new Map<string, number>();
+  private stopped = new Map<string, Stopped>();
   private last = 0;
   private count = 0;
   private readonly from: { realm: string; project: string };
@@ -102,9 +106,10 @@ export class RunBuilder {
         const a: Attempt = { boss: e.name, no: r.attempts.filter((x) => x.boss === e.name).length + 1, start: t, length: 0, won: false, going: true, left: null, boss_health: [], damage: [], healing: [], taken: [] };
         r.attempts.push(a);
         this.attempts.set(e.fight, a);
-        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape(), bands: new Bands(), dispels: new Map(), busy: new Map() });
+        this.fights.set(e.fight, { a, units: new Set(e.units), did: new Map(), took: new Map(), stops: new Map(), to: new Map(), tape: new Tape(), bands: new Bands(), openings: new Openings(), dispels: new Map(), busy: new Map() });
         // Whatever somebody has before the pull is there from its first moment.
-        for (const [id, mine] of this.auras) if (this.slot.has(id) || e.units.includes(id)) for (const x of mine.values()) this.fights.get(e.fight)!.bands.on(x, 0);
+        for (const [id, mine] of this.auras) if (this.slot.has(id) || e.units.includes(id)) for (const x of mine.values()) { this.fights.get(e.fight)!.bands.on(x, 0); if (x.moment) this.fights.get(e.fight)!.openings.open(id, this.units.get(id)!.name, 0); }
+        for (const u of e.units) { const n = this.armor.get(u); if (n !== undefined) this.fights.get(e.fight)!.openings.armor(u, this.units.get(u)!.name, 0, n); }
         break;
       }
       case "over": {
@@ -142,7 +147,7 @@ export class RunBuilder {
           const source = e.fall ? GROUND : by(e.from);
           if (e.n > 0) this.people[b].last = { t, by: source, what: name };
           if (f) { add(f.a.taken, b, e.n); const w = this.took(f, b, source, name); f.tape.add("taken", b, name, source, t - f.a.start, e.n); tally(w, e); w.stopped += (e.shield ?? 0) + (e.absorbed ?? 0); }
-        } else if (a !== undefined && f) { add(f.a.damage, a, e.n); f.tape.add("damage", a, name, undefined, t - f.a.start, e.n); const u = this.did(f, a, name, false); tally(u, e); u.over += e.over ?? 0; this.toward(f, a, e); }
+        } else if (a !== undefined && f) { add(f.a.damage, a, e.n); f.tape.add("damage", a, name, undefined, t - f.a.start, e.n); const u = this.did(f, a, name, false); tally(u, e); u.over += e.over ?? 0; this.toward(f, a, e); f.openings.hit(e.to, a, e.n); }
         break;
       }
       case "heal": {
@@ -165,6 +170,7 @@ export class RunBuilder {
         if (player === undefined || !f) break;
         const of = by(e.to), k = `${player}|${of}|${ability}`, s = f.stops.get(k);
         if (s) s.n++; else f.stops.set(k, { player, ability, of, n: 1 });
+        if (this.units.get(e.to)?.boss) { this.stopped.set(e.to, { t, player, cast: ability }); for (const g of this.seeing(e.to)) g.openings.stopped(e.to, { t: t - g.a.start, player, cast: ability }); }
         break;
       }
       case "buff": {
@@ -181,6 +187,11 @@ export class RunBuilder {
         const x = aura(ability, !!e.harmful, e.stacks ?? 1, { player: slot, to: unit?.name, giver: this.slot.get(e.from), crowd: r.crowd });
         mine.set(k, x);
         for (const f of this.seeing(e.to)) f.bands.on(x, t - f.a.start);
+        if (e.moment && unit) {
+          x.moment = true;
+          const last = this.stopped.get(e.to), by = last && t - last.t <= SOON ? last : undefined;
+          for (const f of this.seeing(e.to)) if (!f.openings.open(e.to, unit.name, t - f.a.start, by)) r.missing = true;
+        }
         break;
       }
       case "buff_end": {
@@ -191,6 +202,14 @@ export class RunBuilder {
           if (x) x.n++; else f?.dispels.set(d, { player: by, ability, ...(had?.harmful ? { harmful: true as const } : {}), ...(ally === undefined ? { to: of } : { ally }), n: 1 });
         }
         this.clear(e.to, t, k);
+        break;
+      }
+      case "armor": {
+        known(e.id); known(e.by);
+        const unit = this.units.get(e.id);
+        if (!unit?.boss) break;
+        this.armor.set(e.id, e.n);
+        for (const f of this.seeing(e.id)) if (!f.openings.armor(e.id, unit.name, t - f.a.start, e.n < 0 ? ENDLESS : e.n, this.slot.get(e.by))) r.missing = true;
         break;
       }
       case "health": {
@@ -259,8 +278,9 @@ export class RunBuilder {
     const a = this.r?.attempts[attempt], f = [...this.fights.values()].find((x) => x.a === a);
     return f ? this.draw(f, this.r!.length - f.a.start) : a && this.past.get(a);
   }
-  private draw(f: Fight, length: number): Curves { const full = (l: number[]) => this.r!.players.map((_, i) => l[i] ?? 0); return f.tape.curves(f.a.start, length, cast(this.r!, { damage: full(f.a.damage), healing: full(f.a.healing) }), this.buffs ? f.bands : undefined); }
-  private get buffs(): boolean { return this.r!.sends.includes("buff"); }
+  private draw(f: Fight, length: number): Curves { const full = (l: number[]) => this.r!.players.map((_, i) => l[i] ?? 0); return { ...f.tape.curves(f.a.start, length, cast(this.r!, { damage: full(f.a.damage), healing: full(f.a.healing) }), this.buffs ? f.bands : undefined), ...(this.sends("moment") ? { open: f.openings.opens(length) } : {}), ...(this.sends("armor") ? { armor: f.openings.armors() } : {}) }; }
+  private sends(kind: string): boolean { return this.r!.sends.includes(kind); }
+  private get buffs(): boolean { return this.sends("buff"); }
   guildNames(): Map<string, string> { return new Map([...this.guilds.values()].map((g) => [g.who, g.name])); }
   private drop(a: Attempt): void {
     const r = this.r!, i = r.attempts.indexOf(a);
@@ -285,6 +305,7 @@ export class RunBuilder {
       if (!x) continue;
       mine.delete(k); this.up--;
       for (const f of fights!) f.bands.off(x, t - f.a.start);
+      if (x.moment && ![...mine.values()].some((y) => y.moment)) for (const f of fights!) f.openings.shut(id, t - f.a.start);
     }
   }
   private sample(t: number): void {
@@ -294,7 +315,7 @@ export class RunBuilder {
     if (l.length && l[l.length - 1].t === t) l[l.length - 1].h = h; else l.push({ t, h });
   }
   private close(f: Fight, t: number, how: Partial<Attempt>): void { delete f.a.going; Object.assign(f.a, how, { length: t - f.a.start, active: this.active(f, t), detail: this.detail(f, t - f.a.start) }); this.past.set(f.a, this.draw(f, t - f.a.start)); }
-  private detail(f: Fight, length: number): Detail { return { ...detail(f), ...(this.buffs ? { ...f.bands.sums(length), dispels: [...f.dispels.values()].map((x) => ({ ...x })).sort((a, b) => b.n - a.n) } : {}) }; }
+  private detail(f: Fight, length: number): Detail { return { ...detail(f), ...(this.buffs ? { ...f.bands.sums(length), dispels: [...f.dispels.values()].map((x) => ({ ...x })).sort((a, b) => b.n - a.n) } : {}), ...(this.sends("moment") ? { moments: f.openings.moments(length, this.r!.players.length) } : {}), ...(this.sends("armor") ? { broke: f.openings.broke() } : {}) }; }
   private active(f: Fight, t: number): number[] { return this.r!.players.map((_, i) => { const b = f.busy.get(i); return b ? Math.round((b.before + Math.min(BUSY, t - b.last)) * 10) / 10 : 0; }); }
   private did(f: Fight, player: number, ability: string, heal: boolean): Use {
     const k = `${player}|${heal}|${ability}`; let u = f.did.get(k);

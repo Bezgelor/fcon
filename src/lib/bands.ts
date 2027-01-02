@@ -10,7 +10,7 @@ type Where = Pick<Band, "ability" | "harmful" | "player" | "to" | "all" | "giver
 interface Line { at: Where; /** How many copies there are right now: two players can keep up the same one. */ up: number; since: number; times: number; most: number; time: number; n: number[] }
 
 /** One that's on somebody right now. */
-export interface Aura { lines: [key: string, at: Where][]; stacks: number; ability: string; harmful?: true }
+export interface Aura { lines: [key: string, at: Where][]; stacks: number; ability: string; harmful?: true; /** While it's on, the boss is open. */ moment?: true }
 /** Everywhere a buff counts. In a crowd, who gave what to which player would be too much. */
 export function aura(ability: string, harmful: boolean, stacks: number, o: { player?: number; to?: string; giver?: number; crowd?: boolean }): Aura {
   const what: Where = { ability, ...(harmful ? { harmful: true as const } : {}) }, { player, to, giver } = o, lines: Where[] = player === undefined ? [{ ...what, to }] : [{ ...what, player }, { ...what, all: true }];

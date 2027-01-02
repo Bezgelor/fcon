@@ -233,6 +233,21 @@
       "if": {
         "properties": {
           "e": {
+            "const": "armor"
+          }
+        },
+        "required": [
+          "e"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/armor"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "e": {
             "const": "health"
           }
         },
@@ -1147,6 +1162,9 @@
         },
         "harmful": {
           "type": "boolean"
+        },
+        "moment": {
+          "type": "boolean"
         }
       }
     },
@@ -1178,6 +1196,34 @@
           "minLength": 1,
           "maxLength": 30,
           "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+        },
+        "by": {
+          "$ref": "#/$defs/ref"
+        }
+      }
+    },
+    "armor": {
+      "type": "object",
+      "required": [
+        "t",
+        "e",
+        "id",
+        "n"
+      ],
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/time"
+        },
+        "e": {
+          "const": "armor"
+        },
+        "id": {
+          "$ref": "#/$defs/ref"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 1000
         },
         "by": {
           "$ref": "#/$defs/ref"

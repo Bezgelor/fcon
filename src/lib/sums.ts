@@ -49,6 +49,8 @@ function add(r: Run, at: number[]): Sum {
       did: merge(details.flatMap((d) => d.did), (u) => `${u.player}|${u.heal}|${u.ability}`), took: merge(details.flatMap((d) => d.took), (b) => `${b.player}|${b.by}|${b.ability}`),
       stops: merge(details.flatMap((d) => d.stops ?? []), (s) => `${s.player}|${s.of}|${s.ability}`), ...(details.some((d) => d.to) ? { to: merge(details.flatMap((d) => d.to ?? []), (x) => `${x.player}|${x.heal}|${x.ally ?? x.to}`) } : {}),
       ...(details.some((d) => d.held) ? { held: merge(details.flatMap((d) => d.held ?? []), (x) => `${x.player ?? x.to}|${x.harmful}|${x.ability}`), gave: merge(details.flatMap((d) => d.gave ?? []), (x) => `${x.player}|${x.ally ?? x.to}|${x.harmful}|${x.ability}`), dispels: merge(details.flatMap((d) => d.dispels ?? []), (x) => `${x.player}|${x.ally ?? x.to}|${x.ability}`) } : {}),
+      ...(details.some((d) => d.moments) ? { moments: l.flatMap((a, i) => (a.detail?.moments ?? []).map((m) => ({ ...m, attempt: at[i] }))) } : {}),
+      ...(details.some((d) => d.broke) ? { broke: merge(details.flatMap((d) => d.broke ?? []), (x) => `${x.player}`) } : {}),
     } } : {}),
   };
 }

@@ -27,7 +27,7 @@ export function stream(m: Made, started: number): Event[] {
   const say = (t: number, e: string, rest: object = {}) => later.push({ t: Math.round(t * 1000), e, ...rest }), p = (s: number) => `p${s + 1}`;
   const ab = (name: string) => { if (!abilities.has(name)) { abilities.set(name, 1000 + abilities.size); first.push({ t: 0, e: "ability", id: 1000 + abilities.size - 1, name }); } return abilities.get(name)!; };
   const pick = (l: [string, number][]) => { let n = r() * l.reduce((a, x) => a + x[1], 0); return (l.find((x) => (n -= x[1]) < 0) ?? l[0])[0]; };
-  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "interrupt", "buff", "health", "loot"] });
+  first.push({ t: 0, e: "run", ...(m.crowd ? { kind: "world_boss" } : {}), place: { world: m.world, name: m.place }, started: new Date(started).toISOString(), version: m.version ?? "1.0", difficulty: "normal", sends: ["hit", "heal", "miss", "interrupt", "buff", "moment", "armor", "health", "loot"] });
   if (m.guild) first.push({ t: 0, e: "guild", id: "g1", who: "sample-paper-tigers", name: "Paper Tigers" });
   m.group.forEach(([cls, role,,, name], i) => first.push({ t: 0, e: "player", id: p(i), class: cls, role, ...(i ? {} : { leader: true }), ...(name ? { who: id(name), name, ...(m.guild ? { guild: "g1" } : {}) } : {}) }));
   if (m.public) first.push({ t: 0, e: "public", on: true });
@@ -37,6 +37,8 @@ export function stream(m: Made, started: number): Event[] {
   // Buffs have their own dice, so everything else stays as it was.
   const q = rng(m.seed + 7000), always = (s: number, t: number) => { for (const [name, on, every] of KEEPS[m.group[s][0]]) if (!every && on === "self" && t < m.length) say(t, "buff", { to: p(s), from: p(s), ability: ab(name) }); };
   all.forEach((s) => always(s, 0));
+  /** When the boss of a fight is open, and who stopped its cast. The group breaks its armor first. */
+  const OPEN = 6, moments = (f: Fight) => { const out: [t: number, slot: number][] = []; for (let t = f.at + 17, i = 1; t < f.at + f.for; t += 24, i++) { const s = all[(i * 2) % all.length]; if (!f.dead.some((d) => d[1] === s && f.at + d[0] <= t)) out.push([t, s]); } return out; };
   const buffs = (f: Fight, unit: string, own: string[]) => {
     const end = f.at + f.for, died = (s: number) => f.at + (f.dead.find((d) => d[1] === s)?.[0] ?? Infinity), still = end;
     /** Each time it lands, until somebody isn't there anymore. It ends by itself when the next one comes too late. */
@@ -62,18 +64,26 @@ export function stream(m: Made, started: number): Event[] {
       say(t, "buff", { to: p(s), from: unit, ability, ms: 9000, harmful: true });
       if (off < Math.min(died(s), m.length)) say(off, "buff_end", { to: p(s), from: unit, ability, ...(helped && died(healer) > off ? { why: "dispelled", by: p(healer) } : { why: "expired" }) });
     }
-    for (let t = f.at + 17.1, i = 1; t < end; t += 24, i++) { const s = all[(i * 2) % all.length]; if (died(s) > t) keep([t], p(s), unit, end, ab("Moment of Opportunity"), 6, { harmful: true }); }
+    const points = Math.min(2, all.length);
+    say(f.at, "armor", { id: unit, n: points });
+    for (const [t] of moments(f)) {
+      const up = all.filter((s) => died(s) > t);
+      for (let n = points - 1; n >= 0; n--) say(t - 0.4 * (n + 1), "armor", { id: unit, n, by: p(up[Math.floor(q() * up.length)]) });
+      keep([t + 0.1], unit, unit, end, ab("Moment of Opportunity"), OPEN, { harmful: true, moment: true });
+      if (t + 0.1 + OPEN < end) say(t + 0.1 + OPEN, "armor", { id: unit, n: points });
+    }
   };
   m.fights.forEach((f, n) => {
     const unit = `u${bosses.indexOf(f.boss) + 1}`, add = ADDS[f.boss] && `a${help.indexOf(f.boss) + 1}`, end = f.at + f.for, alive = (s: number, t: number) => !f.dead.some((d) => d[1] === s && f.at + d[0] <= t), mine = f.hp * (1 - f.left / 100), own = [...new Set(f.dead.map((d) => d[2]))];
     say(f.at, "pull", { fight: n + 1, name: f.boss, units: [unit] });
+    const opened = moments(f);
     for (const s of all) {
       const [cls,, dmg, heal] = m.group[s], times: number[] = [];
       for (let t = f.at + 0.8 + s * 0.13; t < end; t += 1.5) if (alive(s, t)) times.push(t);
       for (const [i, t] of times.entries()) {
         const crit = r() < 0.22, d = Math.round(((mine * dmg) / times.length) * (0.6 + r() * 0.5) * (crit ? 1.9 : 1)), h = Math.round(((mine * 0.58 * heal) / times.length) * (0.7 + r() * 0.6));
-        const at = add && i % 9 > 6 ? add : unit;
-        say(t, "hit", { from: p(s), to: at, ability: ab(pick(DOES[cls])), n: d, ...(crit ? { crit } : {}), ...((i + s) % 8 === 3 ? { multi: true } : {}) });
+        const at = add && i % 9 > 6 ? add : unit, wide = at === unit && opened.some(([o]) => t >= o + 0.1 && t < o + 0.1 + OPEN);
+        say(t, "hit", { from: p(s), to: at, ability: ab(pick(DOES[cls])), n: wide ? Math.round(d * 1.5) : d, ...(crit ? { crit } : {}), ...((i + s) % 8 === 3 ? { multi: true } : {}) });
         if ((i + s) % 37 === 20) say(t + 0.1, "miss", { from: p(s), to: at, ability: ab(DOES[cls][0][0]), why: "deflect" });
         const up = all.filter((x) => alive(x, t + 0.2)), to = r() < 0.6 && up.includes(0) ? 0 : up[Math.floor(r() * up.length)];
         if (h && to !== undefined) say(t + 0.2, "heal", { from: p(s), to: p(to), ability: ab(HEALS[cls][Math.floor(r() * HEALS[cls].length)]), n: h, over: Math.round(h * r() * 0.3) });
@@ -86,7 +96,7 @@ export function stream(m: Made, started: number): Event[] {
       if (r() < 0.08) say(t, "miss", { from: unit, to: p(s), ability: ab(what), why: "deflect" });
       else say(t, "hit", { from: unit, to: p(s), ability: ab(what), n: Math.round(((mine * 1.1) / f.for) * (0.7 + r() * 0.6) + 50), shield: Math.round(r() * 300) });
     }
-    for (let t = f.at + 17, i = 1; t < end; t += 24, i++) { const s = all[(i * 2) % all.length]; if (alive(s, t)) say(t, "interrupt", { from: p(s), to: unit, ability: ab(own[i % Math.max(1, own.length)] ?? "Strike") }); }
+    opened.forEach(([t, s], i) => say(t, "interrupt", { from: p(s), to: unit, ability: ab(own[i % Math.max(1, own.length)] ?? "Strike") }));
     buffs(f, unit, own);
     for (const [after, s, name] of f.dead) { const t = f.at + after; say(t - 0.01, "hit", { from: unit, to: p(s), ability: ab(name), n: Math.round(3000 + r() * 6000), over: Math.round(r() * 900) }); say(t, "death", { id: p(s), by: unit, ability: ab(name) }); say(t, "buff_end", { to: p(s) }); deadAt.push([t, s]); }
     say(end, "buff_end", { to: unit });

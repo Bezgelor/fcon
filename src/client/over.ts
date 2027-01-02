@@ -2,6 +2,7 @@ import { stretches, strip, type Band } from "../lib/bands.ts";
 import { between, full, lane, OVER, rates, ruler, sum, type Curves, type Over } from "../lib/curves.ts";
 import { sign } from "../lib/doodles.ts";
 import { parts } from "../lib/fight.ts";
+import { joined } from "../lib/openings.ts";
 import { esc } from "../lib/pencil.ts";
 import type { Attempt, Death, Player, Run } from "../lib/types.ts";
 import { clock, labels, plural, short, shortName, whole } from "../lib/words.ts";
@@ -12,7 +13,7 @@ type Answer = Omit<Curves, "players"> & { lines: Curves["players"]; players: Pla
 const AURAS = { buffs: "Buffs", debuffs: "Debuffs" } as const;
 type Show = Over | keyof typeof AURAS;
 const isAura = (k: Show): k is keyof typeof AURAS => k in AURAS;
-interface Row { /** A heading above this row. */ head?: string; /** Choosing the name shows who had this buff. */ what?: string; /** When it was on. */ on?: [number, number][]; /** For a whole group: the seconds of all its players together. */ each?: number[]; name: string; about?: string; sign?: string; who?: number; n?: number[]; line: [number, number][]; top: number; color: string; deaths: Answer["deaths"]; high?: boolean }
+interface Row { /** A heading above this row. */ head?: string; /** Choosing the name shows who had this buff. */ what?: string; /** When it was on. */ on?: [number, number][]; /** For a whole group: the seconds of all its players together. */ each?: number[]; name: string; about?: string; sign?: string; who?: number; n?: number[]; line: [number, number][]; /** The boss's interrupt armor: how much from when on. */ armor?: [number, number][]; top: number; color: string; deaths: Answer["deaths"]; high?: boolean }
 const COLOR: Record<Show, string> = { buffs: "var(--a)", debuffs: "var(--foe)", damage: "var(--a)", healing: "var(--o)", taken: "var(--foe)" }, MOST = 10, MOST_BARS = 12;
 const el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls = "", text = ""): HTMLElementTagNameMap[T] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 /** What somebody chose stays when they go on to another attempt. */
@@ -30,6 +31,8 @@ class View {
   private says: HTMLElement | undefined;
   private whole: HTMLElement | undefined;
   private firsts: HTMLElement[] = [];
+  private moments: HTMLElement[] = [];
+  private open: [number, number][] = [];
   private more: HTMLAnchorElement | undefined;
   private readonly host: HTMLElement;
   private readonly run: () => Run;
@@ -58,6 +61,7 @@ class View {
     const who = d.players.length === 1 ? 0 : d.lines.some((p) => p.player === kept.who) ? kept.who : undefined, line = (n: number[]) => rates(n, d.step, d.length).map((v, i): [number, number] => [Math.min(d.length, (i + 0.5) * d.step), v]), peak = (l: Row[]) => Math.max(1, ...l.flatMap((r) => r.line.map((p) => p[1]))), same = (l: Row[]) => { const top = peak(l); return l.map((r) => ({ ...r, top })); };
     const row = (name: string, n: number[], more: Partial<Row> = {}): Row => ({ name, n, line: line(n), top: 1, color, deaths: [], ...more }), died = (p?: number) => d.deaths.filter((x) => p === undefined || x.player === p), person = (p: number): Partial<Row> => ({ about: d.players[p].cls, sign: does[p] && sign(does[p].role, does[p].role), deaths: died(p) }), rows: Row[] = [];
     if (d.boss_health.length > 1) rows.push({ name: "Boss health", line: d.boss_health.map((x) => [Math.max(0, x.t - d.start), x.h]), top: 100, color: "var(--dim)", deaths: [] });
+    if (kind === "damage") rows.push(...this.armor(d));
     if (who === undefined) {
       rows.push(...same([row(run.crowd ? "Everyone" : "The group", d.everyone[kind], { deaths: died(), high: true })]));
       rows.push(...same(d.lines.map((p) => row(names[p.player], p[kind], { who: p.player, ...person(p.player) })).sort((a, b) => sum(b.n!) - sum(a.n!))));
@@ -70,6 +74,13 @@ class View {
     }
     return { rows, kind, who };
   }
+  /** A line for each boss's interrupt armor, if it ever had any. */
+  private armor(d: Answer): Row[] {
+    return (d.armor ?? []).filter((a) => a.at.some((p) => p[1])).map((a, _, l): Row => {
+      const most = Math.max(1, ...a.at.map((p) => p[1])), top = a.at.some((p) => p[1] < 0) ? most + 1 : most, y = (n: number) => (n < 0 ? top : n);
+      return { name: "Interrupt armor", about: l.length > 1 ? shortName(a.to) : undefined, armor: a.at, line: a.at.flatMap(([t, n], i): [number, number][] => (i ? [[t, y(a.at[i - 1][1])], [t, y(n)]] : [[t, y(n)]])), top, color: "var(--o)", deaths: [] };
+    });
+  }
   /** Who had which buff, and when. For the group: how many had it. For one player: what they had, and what they gave. For one buff: everybody who had it. */
   private bars(d: Answer, bands: Band[], kind: keyof typeof AURAS): ReturnType<View["choices"]> {
     const run = this.run(), names = labels({ players: d.players } as Run), does = parts(run), size = Math.ceil(d.length / d.step), here = bands.filter((b) => !!b.harmful === (kind === "debuffs")), color = COLOR[kind], solo = d.players.length === 1;
@@ -80,6 +91,7 @@ class View {
     const rows: Row[] = [], part = (head: string, l: Row[]) => { if (l.length) { const some = kept.all ? l : l.slice(0, MOST_BARS); left += l.length - some.length; rows.push({ ...some[0], head }, ...some.slice(1)); } }, person = (p: number): Partial<Row> => ({ who: p, about: d.players[p].cls, sign: does[p] && sign(does[p].role, does[p].role) }), bosses = [...new Set(here.flatMap((b) => b.to !== undefined && b.giver === undefined ? [b.to] : []))];
     let left = 0;
     if (d.boss_health.length > 1) rows.push({ name: "Boss health", line: d.boss_health.map((x) => [Math.max(0, x.t - d.start), x.h]), top: 100, color: "var(--dim)", deaths: d.deaths.filter((x) => (who === undefined ? !run.crowd : x.player === who)) });
+    if (kind === "debuffs") rows.push(...this.armor(d));
     if (what !== undefined) {
       const mine = here.filter((b) => b.ability === what);
       part(what, order(mine.filter((b) => b.to !== undefined && b.giver === undefined).map((b) => bar(b, shortName(b.to!)))));
@@ -105,6 +117,10 @@ class View {
     this.says = el("p", "ov-says"); this.whole = press("Whole fight", "whole", () => { this.part = undefined; });
     // After a few deaths most groups give up, so the time before says more.
     const nth = ["first", "second", "third"], told = d.players.length > 1 && !run.crowd ? d.deaths.slice(0, 3).map((x, i) => ({ n: Math.floor((x.t - d.start) / d.step) + 1, name: nth[i] })).filter((x, i, l) => x.n < size && x.n !== l[i - 1]?.n) : [];
+    // Each moment the boss was open, to look at with one click. A long fight has too many to list.
+    this.open = joined((d.open ?? []).flatMap((o) => o.at));
+    const open = this.open.length <= 12 ? this.open.map(([a, b], i) => press(clock(a), "m" + i, () => this.choose(Math.floor(a / d.step), Math.max(Math.floor(a / d.step) + 1, Math.ceil(b / d.step))))) : [];
+    this.moments = this.open.length ? [el("span", "ov-open", this.open.length > 1 ? "Moments of Opportunity" : "Moment of Opportunity"), ...open] : [];
     this.firsts = told.map((x, i) => press(`${i ? "" : "Up to the "}${x.name}${i === told.length - 1 ? " death" : ""}`, "d" + i, () => this.choose(0, x.n)));
     const group = run.crowd ? "Everyone" : "The group", people = el("div", "tabs one sums");
     if (aura && d.players.length > 1) people.append(...[undefined, ...d.lines.map((p) => p.player).sort((a, b) => a - b)].map((p) => press(p === undefined ? group : names[p], "n" + (p ?? ""), () => { kept.who = p; kept.what = undefined; kept.all = false; }, what === undefined && p === who)));
@@ -137,8 +153,8 @@ class View {
     const w = ground.clientWidth;
     for (const [i, p] of box.querySelectorAll<HTMLElement>(".ov-plot[data-row]").entries()) { const r = rows[i]; const many = r.each && d.players.length > 1;
       if (r.on && !many) { p.innerHTML = strip(r.on, w, 30, { length: d.length, color: r.color, seed: 11 + i * 7 }); continue; }
-      if (many) { p.innerHTML = lane(r.each!.map((n, k): [number, number] => [Math.min(d.length, (k + 0.5) * d.step), n / this.seconds(k)]), w, 38, { length: d.length, top: r.top, color: r.color, seed: 11 + i * 7 }); continue; }
-      p.innerHTML = lane(r.line, w, r.high ? 84 : r.n ? 54 : 40, { length: d.length, top: r.top, color: r.color, seed: 11 + i * 7, deaths: r.deaths.map((x) => x.t - d.start) }); }
+      if (many) { p.innerHTML = lane(r.each!.map((n, k): [number, number] => [Math.min(d.length, (k + 0.5) * d.step), n / this.seconds(k)]), w, 38, { open: this.open, length: d.length, top: r.top, color: r.color, seed: 11 + i * 7 }); continue; }
+      p.innerHTML = lane(r.line, w, r.high ? 84 : r.n ? 54 : 40, { ...(r.armor ? { steps: true as const } : { open: this.open }), length: d.length, top: r.top, color: r.color, seed: 11 + i * 7, deaths: r.deaths.map((x) => x.t - d.start) }); }
     ground.innerHTML = ruler(w, d.length); ground.append(...this.ends);
     this.paint();
     if (focus) this.host.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -148,9 +164,10 @@ class View {
     const d = this.data, box = this.box;
     if (!d || !box) return;
     const size = Math.ceil(d.length / d.step), [a, b] = this.seen(), ground = box.querySelector<HTMLElement>(".ov-axis .ov-plot")!, x = (t: number) => (Math.min(t, d.length) / d.length) * ground.offsetWidth, left = ground.offsetLeft, cut = !!this.part, secs = Math.max(0.1, b - a);
-    this.says!.replaceChildren(el("b", "", cut ? `${clock(a)} to ${clock(b)}` : "The whole fight"), ` ${cut ? `${whole(secs)} ${plural(Math.round(secs), "second")}` : clock(d.length)} `, ...(cut ? [this.whole!] : this.firsts));
+    this.says!.replaceChildren(el("b", "", cut ? `${clock(a)} to ${clock(b)}` : "The whole fight"), ` ${cut ? `${whole(secs)} ${plural(Math.round(secs), "second")}` : clock(d.length)} `, ...(cut ? [this.whole!] : this.firsts), ...this.moments);
     for (const { row, total } of this.rows) {
       if (row.on) { const on = between(row.n!, d.step, a, b), many = row.each && d.players.length > 1; total.replaceChildren(`${Math.min(100, Math.round((100 * on) / secs))}%`, el("small", "", many ? `${(between(row.each!, d.step, a, b) / secs).toFixed(1)} at a time` : on && on < 10 ? `${on.toFixed(1)} sec.` : clock(on))); }
+      else if (row.armor) { const most = Math.max(...row.armor.map((p) => p[1])); total.replaceChildren(most > 0 ? String(most) : "Endless", ...(most > 0 ? [el("small", "", "at most")] : [])); }
       else if (row.n) { const n = between(row.n, d.step, a, b); total.replaceChildren(short(n), el("small", "", `${short(n / secs)} per sec.`)); }
       else { const h = (t: number) => (t >= d.length ? d.left : null) ?? d.boss_health.findLast((p) => p.t - d.start <= t + 0.01)?.h ?? d.boss_health[0].h; total.replaceChildren(`${h(b)}%`, el("small", "", cut ? `from ${h(a)}%` : "at the end")); }
     }
@@ -197,8 +214,8 @@ class View {
   }
   private tip(r: Row, i: number): string {
     const d = this.data!, t = Math.min(d.length, (i + 0.5) * d.step), dead = r.deaths.filter((x) => Math.abs(x.t - d.start - t) <= Math.max(d.step, d.length / 150)), names = labels({ players: d.players } as Run);
-    const many = r.each && d.players.length > 1, v = many ? `${Math.round(r.each![i] / this.seconds(i))} of ${d.players.length} players` : r.on ? (r.n![i] > 0.01 ? "On" : "Not on") : r.n ? `${short(r.line[Math.min(i, r.line.length - 1)][1])} per second` : `${r.line.findLast((p) => p[0] <= t)?.[1] ?? r.line[0][1]}%`;
-    return [`${clock(i * d.step)}  ${r.name}`, v, ...dead.slice(0, 3).map((x) => `${names[x.player]} died: ${x.cause}`)].join("\n");
+    const many = r.each && d.players.length > 1, v = many ? `${Math.round(r.each![i] / this.seconds(i))} of ${d.players.length} players` : r.on ? (r.n![i] > 0.01 ? "On" : "Not on") : r.armor ? ((n) => (n < 0 ? "Can't be interrupted" : `${n} ${plural(n, "point")}`))(r.armor.findLast((p) => p[0] <= t)?.[1] ?? r.armor[0][1]) : r.n ? `${short(r.line[Math.min(i, r.line.length - 1)][1])} per second` : `${r.line.findLast((p) => p[0] <= t)?.[1] ?? r.line[0][1]}%`;
+    return [`${clock(i * d.step)}  ${r.name}`, v, ...(this.open.some(([a, b]) => a < (i + 1) * d.step && b > i * d.step) ? ["Moment of Opportunity"] : []), ...dead.slice(0, 3).map((x) => `${names[x.player]} died: ${x.cause}`)].join("\n");
   }
   private up(): void {
     const g = this.drag;
